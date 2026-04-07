@@ -3,140 +3,88 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PX4 Dashboard Case Study</title>
+    <title>PX4 Ground-Safe Sync</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
 </head>
 <body>
     <div class="page-shell">
         <header class="topbar">
-            <a class="brand" href="#overview">
+            <a class="brand" href="#top">
                 <span class="brand-mark"></span>
                 <span>
                     <strong>PX4 Ground-Safe Sync</strong>
-                    <span class="brand-sub">Minimal dashboard</span>
+                    <span class="brand-sub">Minimal live dashboard</span>
                 </span>
             </a>
-            <nav class="section-nav">
-                <a href="#overview">Overview</a>
-                <a href="#details">Safety</a>
-                <a href="#versions">Versions</a>
-                <a href="#timeline">Timeline</a>
-            </nav>
             <div class="status-pill offline" id="link-pill">PX4 disconnected</div>
         </header>
 
-        <main>
-            <section class="hero" id="overview">
+        <main class="main-stack" id="top">
+            <section class="hero">
                 <div class="hero-copy">
-                    <p class="eyebrow">Overview</p>
-                    <h1>PX4 sync, simplified.</h1>
-                    <p class="hero-text" id="system-banner-text">
-                        Ground-only sync on top. Deeper technical evidence as you scroll.
-                    </p>
+                    <p class="eyebrow">Live status</p>
+                    <h1 id="system-banner-title">Waiting for PX4</h1>
+                    <p class="hero-text" id="system-banner-text">Connect PX4 to populate the dashboard.</p>
                 </div>
-                <div class="hero-status">
-                    <div class="hero-head">
+                <div class="hero-side">
+                    <div class="mini-status-row">
                         <span class="mini-badge" id="sync-mode">Auto Sync Off</span>
-                        <span class="status-note" id="vehicle-note">PX4 has not connected yet.</span>
+                        <span class="mini-badge" id="safety-mode-flag">On</span>
+                        <span class="mini-badge" id="landed-flag">--</span>
                     </div>
-                    <h2 id="system-banner-title">Waiting for PX4</h2>
-                    <div class="hero-stats">
-                        <div class="hero-stat">
-                            <span>Mode</span>
-                            <strong id="meta-mode">--</strong>
+                    <div class="hero-meta-grid">
+                        <div class="summary-pill">
+                            <span>PX4</span>
+                            <strong id="ap-version">--</strong>
                         </div>
-                        <div class="hero-stat">
-                            <span>Vehicle</span>
-                            <strong id="vehicle-title">Disconnected</strong>
+                        <div class="summary-pill">
+                            <span>Server</span>
+                            <strong id="ref-version">--</strong>
                         </div>
-                        <div class="hero-stat">
-                            <span>Takeoff Alt</span>
-                            <strong id="meta-alt">--</strong>
+                        <div class="summary-pill wide">
+                            <span>Version chain</span>
+                            <strong id="version-chain">--</strong>
                         </div>
-                        <div class="hero-stat">
-                            <span>Current Alt</span>
-                            <strong id="meta-current-alt">--</strong>
-                        </div>
-                    </div>
-                </div>
-            </section>
-
-            <section class="summary-strip top">
-                <div class="summary-pill">
-                    <span>PX4 Version</span>
-                    <strong id="ap-version">--</strong>
-                </div>
-                <div class="summary-pill">
-                    <span>Server Version</span>
-                    <strong id="ref-version">--</strong>
-                </div>
-                <div class="summary-pill">
-                    <span>Version Chain</span>
-                    <strong id="version-chain">--</strong>
-                </div>
-                <div class="summary-pill">
-                    <span>Safety Policy</span>
-                    <strong id="sync-policy">allowlist-first</strong>
-                </div>
-                <div class="summary-pill">
-                    <span>Mapped</span>
-                    <strong id="mapped-count">0</strong>
-                </div>
-                <div class="summary-pill">
-                    <span>Removed / Split</span>
-                    <strong id="removed-split-count">0 / 0</strong>
-                </div>
-            </section>
-
-            <section class="architecture-rail top">
-                <div class="rail-node">
-                    <span>Reference</span>
-                    <strong>Server file</strong>
-                </div>
-                <div class="rail-node">
-                    <span>Version</span>
-                    <strong id="arch-version-count">0 mapped</strong>
-                </div>
-                <div class="rail-node">
-                    <span>Filter</span>
-                    <strong id="arch-filter-count">0 filtered</strong>
-                </div>
-                <div class="rail-node">
-                    <span>Gate</span>
-                    <strong id="arch-ground-gate">Safe</strong>
-                </div>
-                <div class="rail-node">
-                    <span>Events</span>
-                    <strong id="arch-event-count">0 events</strong>
-                </div>
-            </section>
-
-            <section class="control-deck">
-                <article class="control-card">
-                    <div class="card-topline">
-                        <span class="eyebrow">Vehicle</span>
-                        <span class="inline-note" id="landed-flag">--</span>
-                    </div>
-                    <div class="control-metrics compact">
-                        <div class="metric">
+                        <div class="summary-pill">
                             <span>Profile</span>
                             <strong id="meta-profile">--</strong>
                         </div>
-                        <div class="metric">
-                            <span>Armed</span>
-                            <strong id="armed-flag">No</strong>
+                        <div class="summary-pill">
+                            <span>Mode</span>
+                            <strong id="meta-mode">--</strong>
                         </div>
-                        <div class="metric">
-                            <span>3D View</span>
-                            <strong id="gz-gui-flag">Closed</strong>
-                        </div>
-                        <div class="metric">
-                            <span>Ready</span>
-                            <strong id="ready-flag">No</strong>
+                        <div class="summary-pill">
+                            <span>Takeoff alt</span>
+                            <strong id="meta-alt">--</strong>
                         </div>
                     </div>
-                </article>
+                </div>
+            </section>
 
+            <section class="overview-row">
+                <article class="overview-card">
+                    <span>Vehicle</span>
+                    <strong id="vehicle-title">Disconnected</strong>
+                    <p id="vehicle-note">PX4 has not connected yet.</p>
+                </article>
+                <article class="overview-card">
+                    <span>Sync policy</span>
+                    <strong id="sync-policy">allowlist-first</strong>
+                    <p id="sync-status-text">No sync status yet.</p>
+                </article>
+                <article class="overview-card">
+                    <span>Architecture</span>
+                    <strong>Server -> mapper -> filter -> PX4</strong>
+                    <p><span id="arch-version-count">0 mapped</span> / <span id="arch-filter-count">0 filtered</span> / <span id="arch-ground-gate">Safe</span></p>
+                </article>
+                <article class="overview-card">
+                    <span>Events</span>
+                    <strong id="arch-event-count">0 events</strong>
+                    <p><span id="cmd-result">--</span></p>
+                </article>
+            </section>
+
+            <section class="control-deck">
                 <article class="control-card">
                     <div class="card-topline">
                         <span class="eyebrow">Sync</span>
@@ -151,7 +99,6 @@
                     <div class="meta-pairs">
                         <div><span>Last sync</span><strong id="sync-time">--</strong></div>
                         <div><span>Diff</span><strong id="diff-count">0</strong></div>
-                        <div><span>Safety</span><strong id="safety-mode-flag">On</strong></div>
                         <div><span>Deferred</span><strong id="deferred-flag">No</strong></div>
                         <div><span>Reboot</span><strong id="reboot-needed">No</strong></div>
                     </div>
@@ -160,18 +107,24 @@
                 <article class="control-card">
                     <div class="card-topline">
                         <span class="eyebrow">Flight</span>
-                        <span class="inline-note" id="cmd-result">--</span>
+                        <span class="inline-note" id="ready-flag">No</span>
                     </div>
                     <div class="button-row">
                         <button class="btn btn-positive" id="btn-takeoff" onclick="runAction('/api/takeoff')">Take Off</button>
                         <button class="btn btn-secondary" id="btn-land" onclick="runAction('/api/land')">Land</button>
                         <button class="btn btn-secondary" id="btn-open-3d" onclick="runAction('/api/gz/open')">Open 3D View</button>
                     </div>
+                    <div class="meta-pairs">
+                        <div><span>Armed</span><strong id="armed-flag">No</strong></div>
+                        <div><span>Current alt</span><strong id="meta-current-alt">--</strong></div>
+                        <div><span>3D View</span><strong id="gz-gui-flag">Closed</strong></div>
+                        <div><span>Result</span><strong id="sync-summary">0 / 0 / 0 / 0</strong></div>
+                    </div>
                     <p class="secondary-note" id="takeoff-behavior">Takeoff behavior will appear here.</p>
                     <p class="secondary-note subtle" id="landing-behavior">Landing behavior will appear here.</p>
                 </article>
 
-                <article class="control-card recovery">
+                <article class="control-card">
                     <div class="card-topline">
                         <span class="eyebrow">Recovery</span>
                         <span class="inline-note" id="stock-source">--</span>
@@ -181,163 +134,94 @@
                         <button class="btn btn-secondary" id="btn-reboot" onclick="runAction('/api/reboot')">Restart PX4</button>
                         <button class="btn btn-danger ghost" id="btn-force-reset-sitl" onclick="confirmForceReset()">Force Reset</button>
                     </div>
-                    <p class="secondary-note subtle" id="reset-mode-text">
-                        Reset restores stock PX4 defaults and wipes temporary SITL state.
-                    </p>
+                    <p class="secondary-note subtle" id="reset-mode-text">Reset restores stock PX4 defaults and wipes temporary SITL state.</p>
                 </article>
             </section>
 
-            <section class="story-section" id="details">
-                <div class="section-header">
-                    <div>
-                        <p class="eyebrow">Safety</p>
-                        <h2>Safety filters and live sync state</h2>
-                    </div>
-                    <p class="section-note" id="sync-status-text">No sync status yet.</p>
-                </div>
-
-                <section class="summary-strip">
-                    <div class="summary-pill">
-                        <span>Changed blocked</span>
-                        <strong id="filtered-count">0</strong>
-                    </div>
-                    <div class="summary-pill">
-                        <span>Reference scoped</span>
-                        <strong id="source-filtered-count">0</strong>
-                    </div>
-                    <div class="summary-pill">
-                        <span>Autopilot Params</span>
-                        <strong id="ap-count">0</strong>
-                    </div>
-                    <div class="summary-pill">
-                        <span>Reference Params</span>
-                        <strong id="ref-count">0</strong>
-                    </div>
-                    <div class="summary-pill">
-                        <span>ACK / Verified / Retry / Failed</span>
-                        <strong id="sync-summary">0 / 0 / 0 / 0</strong>
-                    </div>
-                </section>
-
+            <section class="details-stack">
                 <details class="detail-block" open>
-                    <summary>Selectable safety groups</summary>
+                    <summary>Safety filters</summary>
                     <div class="detail-body">
+                        <div class="compact-stats">
+                            <div class="summary-pill">
+                                <span>Changed blocked</span>
+                                <strong id="filtered-count">0</strong>
+                            </div>
+                            <div class="summary-pill">
+                                <span>Reference scoped</span>
+                                <strong id="source-filtered-count">0</strong>
+                            </div>
+                            <div class="summary-pill">
+                                <span>Autopilot params</span>
+                                <strong id="ap-count">0</strong>
+                            </div>
+                            <div class="summary-pill">
+                                <span>Reference params</span>
+                                <strong id="ref-count">0</strong>
+                            </div>
+                        </div>
                         <div class="safety-toolbar">
-                            <p class="detail-copy muted compact-copy">Choose which safety groups stay visible. The backend policy always stays enforced.</p>
+                            <p class="section-note compact-note" id="safety-selection-note">Default focus keeps this area compact.</p>
                             <div class="button-row tight">
                                 <button class="btn btn-secondary compact" id="btn-save-safety-view" onclick="saveSafetyGroups()">Save</button>
                                 <button class="btn btn-secondary compact" id="btn-reset-safety-view" onclick="resetSafetyGroups()">Use Defaults</button>
                             </div>
                         </div>
-                        <p class="section-note compact-note" id="safety-selection-note">Default focus keeps this area compact. Recommended groups are highlighted separately.</p>
                         <div class="badge-cloud" id="filter-group-controls"></div>
                         <div class="group-grid" id="filtered-groups-grid">
                             <div class="empty-state">No filtered server parameters yet.</div>
                         </div>
-                    </div>
-                </details>
-
-                <details class="detail-block">
-                    <summary>Filtered parameters</summary>
-                    <div class="detail-body">
                         <p class="detail-copy muted" id="filtered-summary">No changed parameters were blocked.</p>
                         <p class="detail-copy muted compact-note" id="source-filtered-summary">No reference parameters are outside the active sync scope.</p>
-                        <div class="badge-cloud" id="local-owned-cloud"></div>
-                        <div class="list-panel" id="filtered-box">No filtered server parameters.</div>
                     </div>
                 </details>
 
                 <details class="detail-block">
-                    <summary>Blockers and PX4 messages</summary>
-                    <div class="split-panel">
-                        <div>
-                            <h3>Blockers</h3>
-                            <div class="list-panel" id="blockers-box">No active blockers.</div>
+                    <summary>Versions and mapping</summary>
+                    <div class="detail-body">
+                        <p class="detail-copy muted" id="version-chain-copy">Mapping details appear here when a reference version differs from active PX4.</p>
+                        <div class="table-shell">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Old</th>
+                                        <th>New</th>
+                                        <th>Action</th>
+                                        <th>New value</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="mapping-body">
+                                    <tr><td colspan="4" class="table-empty">No mapping rows.</td></tr>
+                                </tbody>
+                            </table>
                         </div>
-                        <div>
-                            <h3>Recent messages</h3>
-                            <div class="list-panel" id="messages-box">No recent prearm or status messages.</div>
+                    </div>
+                </details>
+
+                <details class="detail-block">
+                    <summary>Events and PX4 messages</summary>
+                    <div class="detail-body">
+                        <div class="split-panel">
+                            <div>
+                                <h3>Event timeline</h3>
+                                <div class="timeline-list" id="event-timeline">
+                                    <div class="empty-state">No sync events yet.</div>
+                                </div>
+                            </div>
+                            <div>
+                                <h3>Blockers and messages</h3>
+                                <div class="list-panel" id="blockers-box">No active blockers.</div>
+                                <div class="list-panel stacked" id="messages-box">No recent prearm or status messages.</div>
+                            </div>
                         </div>
+                        <details class="inline-subdetails">
+                            <summary>Scoped and local-owned parameters</summary>
+                            <div class="detail-body">
+                                <div class="badge-cloud" id="local-owned-cloud"></div>
+                                <div class="list-panel" id="filtered-box">No filtered server parameters.</div>
+                            </div>
+                        </details>
                     </div>
-                </details>
-            </section>
-
-            <section class="story-section" id="versions">
-                <div class="section-header">
-                    <div>
-                        <p class="eyebrow">Versions</p>
-                        <h2>Compatibility chain</h2>
-                    </div>
-                    <p class="section-note" id="version-chain-copy">
-                        Mapping details appear here when a reference version differs from active PX4.
-                    </p>
-                </div>
-
-                <details class="detail-block">
-                    <summary>Representative mappings</summary>
-                    <div class="table-shell">
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>Old</th>
-                                    <th>New</th>
-                                    <th>Action</th>
-                                    <th>New value</th>
-                                </tr>
-                            </thead>
-                            <tbody id="mapping-body">
-                                <tr><td colspan="4" class="table-empty">No mapping rows.</td></tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </details>
-            </section>
-
-            <section class="story-section" id="timeline">
-                <div class="section-header">
-                    <div>
-                        <p class="eyebrow">Timeline</p>
-                        <h2>QGC parity and runtime evidence</h2>
-                    </div>
-                    <p class="section-note">This section is intentionally more technical than the control surface above.</p>
-                </div>
-
-                <details class="detail-block" open>
-                    <summary>Recent events</summary>
-                    <div class="timeline-list" id="event-timeline">
-                        <div class="empty-state">No sync events yet.</div>
-                    </div>
-                </details>
-
-                <details class="detail-block">
-                    <summary>QGC dedupe state</summary>
-                    <div class="timeline-list compact-list" id="dedupe-list">
-                        <div class="empty-state">No dedupe entries yet.</div>
-                    </div>
-                </details>
-
-                <details class="detail-block">
-                    <summary>Recent applied parameter rows</summary>
-                    <div class="table-shell">
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>Param</th>
-                                    <th>Reference</th>
-                                    <th>Was</th>
-                                    <th>Status</th>
-                                </tr>
-                            </thead>
-                            <tbody id="changes-body">
-                                <tr><td colspan="4" class="table-empty">No recent sync rows.</td></tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </details>
-
-                <details class="detail-block">
-                    <summary>Runtime log</summary>
-                    <div class="log-stream" id="log-container"></div>
                 </details>
             </section>
         </main>

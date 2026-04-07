@@ -15,6 +15,31 @@ const RECOMMENDED_SAFETY_GROUPS = [
     "VTOL / FW / MC tuning",
 ];
 
+function byId(id) {
+    return document.getElementById(id);
+}
+
+function setText(id, value) {
+    const el = byId(id);
+    if (el) {
+        el.textContent = value;
+    }
+}
+
+function setHtml(id, value) {
+    const el = byId(id);
+    if (el) {
+        el.innerHTML = value;
+    }
+}
+
+function setDisabled(id, value) {
+    const el = byId(id);
+    if (el) {
+        el.disabled = value;
+    }
+}
+
 function escapeHtml(value) {
     return String(value ?? "")
         .replaceAll("&", "&amp;")
@@ -104,12 +129,14 @@ function vehicleNote(state) {
 }
 
 function setStatusBadge(element, text, ok) {
+    if (!element) return;
     element.textContent = text;
     element.className = `mini-badge ${ok ? "ok" : "warn"}`;
 }
 
 function renderListPanel(containerId, items, emptyText) {
-    const el = document.getElementById(containerId);
+    const el = byId(containerId);
+    if (!el) return;
     if (!items || items.length === 0) {
         el.innerHTML = `<div class="empty-state">${escapeHtml(emptyText)}</div>`;
         return;
@@ -118,7 +145,8 @@ function renderListPanel(containerId, items, emptyText) {
 }
 
 function renderTableRows(bodyId, rows, formatter, emptyText, colspan) {
-    const body = document.getElementById(bodyId);
+    const body = byId(bodyId);
+    if (!body) return;
     if (!rows || rows.length === 0) {
         body.innerHTML = `<tr><td colspan="${colspan}" class="table-empty">${escapeHtml(emptyText)}</td></tr>`;
         return;
@@ -127,7 +155,8 @@ function renderTableRows(bodyId, rows, formatter, emptyText, colspan) {
 }
 
 function renderLocalOwnedCloud(items) {
-    const el = document.getElementById("local-owned-cloud");
+    const el = byId("local-owned-cloud");
+    if (!el) return;
     if (!items || items.length === 0) {
         el.innerHTML = `<span class="chip">No local-owned params reported</span>`;
         return;
@@ -169,7 +198,7 @@ function setDefaultSafetyGroups(availableLabels) {
 }
 
 function updateSafetySelectionNote(message) {
-    const el = document.getElementById("safety-selection-note");
+    const el = byId("safety-selection-note");
     if (el) {
         el.textContent = message;
     }
@@ -188,7 +217,8 @@ function filteredViolationsForSelection(state) {
 }
 
 function renderSafetyGroupControls(groups) {
-    const el = document.getElementById("filter-group-controls");
+    const el = byId("filter-group-controls");
+    if (!el) return;
     if (!currentState?.safety_filters_enabled) {
         selectedSafetyGroups = new Set();
         safetySelectionHydrated = false;
@@ -272,7 +302,8 @@ function renderSafetyGroupControls(groups) {
 }
 
 function renderFilteredGroups(groups, visibleViolations) {
-    const grid = document.getElementById("filtered-groups-grid");
+    const grid = byId("filtered-groups-grid");
+    if (!grid) return;
     if (!groups || groups.length === 0) {
         grid.innerHTML = `<div class="empty-state">No filtered server parameters yet.</div>`;
         return;
@@ -322,7 +353,8 @@ function renderSafetyExplorer(state) {
 }
 
 function renderTimeline(events) {
-    const el = document.getElementById("event-timeline");
+    const el = byId("event-timeline");
+    if (!el) return;
     if (!events || events.length === 0) {
         el.innerHTML = `<div class="empty-state">No sync events yet.</div>`;
         return;
@@ -344,7 +376,8 @@ function renderTimeline(events) {
 }
 
 function renderDedupeState(entries) {
-    const el = document.getElementById("dedupe-list");
+    const el = byId("dedupe-list");
+    if (!el) return;
     if (!entries || entries.length === 0) {
         el.innerHTML = `<div class="empty-state">No dedupe entries yet.</div>`;
         return;
@@ -368,17 +401,17 @@ function updateButtons(state) {
     const busy = state.sync_in_progress || state.reconnect_pending || ["rebooting", "checking", "arming"].includes(state.flight_action_phase);
     const takeoffNeedsReference = state.auto_sync_enabled && !state.reference_reachable;
 
-    document.getElementById("btn-sync-toggle").disabled = !state.px4_connected && !state.auto_sync_enabled;
-    document.getElementById("btn-sync-now").disabled = !state.px4_connected || busy;
-    document.getElementById("btn-takeoff").disabled = !state.px4_connected || !onGround || state.armed || busy || takeoffNeedsReference;
-    document.getElementById("btn-land").disabled = !state.px4_connected || busy || (!state.armed && onGround);
-    document.getElementById("btn-open-3d").disabled = state.reconnect_pending || state.flight_action_phase === "rebooting";
-    document.getElementById("btn-reboot").disabled = !state.px4_connected || !onGround || state.armed || busy;
-    document.getElementById("btn-reset-stock").disabled = !state.px4_connected || !onGround || state.armed || busy;
-    document.getElementById("btn-force-reset-sitl").disabled = state.reconnect_pending || state.flight_action_phase === "rebooting";
-    document.getElementById("btn-safety-toggle").disabled = busy;
-    document.getElementById("btn-sync-toggle").textContent = state.auto_sync_enabled ? "Pause Sync" : "Enable Sync";
-    document.getElementById("btn-safety-toggle").textContent = state.safety_filters_enabled ? "Disable Filters" : "Enable Filters";
+    setDisabled("btn-sync-toggle", !state.px4_connected && !state.auto_sync_enabled);
+    setDisabled("btn-sync-now", !state.px4_connected || busy);
+    setDisabled("btn-takeoff", !state.px4_connected || !onGround || state.armed || busy || takeoffNeedsReference);
+    setDisabled("btn-land", !state.px4_connected || busy || (!state.armed && onGround));
+    setDisabled("btn-open-3d", state.reconnect_pending || state.flight_action_phase === "rebooting");
+    setDisabled("btn-reboot", !state.px4_connected || !onGround || state.armed || busy);
+    setDisabled("btn-reset-stock", !state.px4_connected || !onGround || state.armed || busy);
+    setDisabled("btn-force-reset-sitl", state.reconnect_pending || state.flight_action_phase === "rebooting");
+    setDisabled("btn-safety-toggle", busy);
+    setText("btn-sync-toggle", state.auto_sync_enabled ? "Pause Sync" : "Enable Sync");
+    setText("btn-safety-toggle", state.safety_filters_enabled ? "Disable Filters" : "Enable Filters");
 }
 
 async function toggleSync() {
@@ -452,52 +485,56 @@ async function pollState() {
         const state = await response.json();
         currentState = state;
 
-        const pill = document.getElementById("link-pill");
-        pill.className = `status-pill ${state.px4_connected ? "online" : "offline"}`;
-        pill.textContent = state.px4_connected ? `PX4 connected (sys ${state.px4_system_id})` : "PX4 disconnected";
+        const pill = byId("link-pill");
+        if (pill) {
+            pill.className = `status-pill ${state.px4_connected ? "online" : "offline"}`;
+            pill.textContent = state.px4_connected ? `PX4 connected (sys ${state.px4_system_id})` : "PX4 disconnected";
+        }
 
-        document.getElementById("sync-mode").textContent = state.auto_sync_enabled ? "Auto Sync On" : "Auto Sync Off";
-        document.getElementById("system-banner-title").textContent = systemBannerTitle(state);
-        document.getElementById("system-banner-text").textContent = systemBannerText(state);
-        document.getElementById("phase-main").textContent = phaseTitle(state.flight_action_phase);
-        document.getElementById("phase-note").textContent = phaseNote(state);
-        document.getElementById("vehicle-title").textContent = vehicleTitle(state);
-        document.getElementById("vehicle-note").textContent = vehicleNote(state);
-        document.getElementById("meta-profile").textContent = state.sim_profile || "--";
-        document.getElementById("meta-mode").textContent = state.mode_text || "--";
-        document.getElementById("armed-flag").textContent = state.armed ? "Yes" : "No";
-        document.getElementById("landed-flag").textContent = state.landed_state_text || "--";
-        document.getElementById("meta-alt").textContent = formatNumber(state.takeoff_altitude, " m");
-        document.getElementById("meta-current-alt").textContent = formatNumber(state.relative_altitude_m, " m");
-        document.getElementById("sync-time").textContent = state.last_sync_time > 0 ? `${state.last_sync_time.toFixed(1)}s` : "--";
-        document.getElementById("diff-count").textContent = state.last_diff_count || 0;
-        document.getElementById("reboot-needed").textContent = state.reboot_required ? "Yes" : "No";
-        document.getElementById("cmd-result").textContent = state.last_command_result || "--";
-        document.getElementById("safety-mode-flag").textContent = state.safety_filters_enabled ? "On" : "Off";
-        document.getElementById("deferred-flag").textContent = state.deferred ? "Yes" : "No";
-        document.getElementById("ready-flag").textContent = state.flight_ready ? "Yes" : "No";
-        document.getElementById("ap-count").textContent = state.autopilot_param_count || 0;
-        document.getElementById("ref-count").textContent = state.reference_param_count || 0;
-        document.getElementById("sync-summary").textContent = `${state.last_sync_acked || 0} / ${state.verified_count || 0} / ${state.retry_success_count || 0} / ${state.failed_count || 0}`;
-        document.getElementById("gz-gui-flag").textContent = state.gz_gui_running ? "Open" : "Closed";
-        document.getElementById("takeoff-behavior").textContent = state.takeoff_behavior || "Takeoff behavior is unavailable.";
-        document.getElementById("landing-behavior").textContent = state.landing_behavior || "Landing behavior is unavailable.";
-        document.getElementById("sync-policy").textContent = state.server_sync_policy || "--";
-        document.getElementById("filtered-count").textContent = state.filtered_count || 0;
-        document.getElementById("source-filtered-count").textContent = state.source_filtered_count || 0;
-        document.getElementById("filtered-summary").textContent = state.filtered_summary || "No changed parameters were blocked.";
-        document.getElementById("source-filtered-summary").textContent = state.source_filtered_summary || "No reference parameters are outside the active sync scope.";
-        document.getElementById("version-chain").textContent = state.version_chain || "--";
-        document.getElementById("ref-version").textContent = state.ref_version || state.version_summary?.reference_version || "--";
-        document.getElementById("ap-version").textContent = state.ap_version || state.version_summary?.autopilot_version || "--";
-        document.getElementById("mapped-count").textContent = state.mapped_count || 0;
-        document.getElementById("removed-split-count").textContent = `${state.removed_count || 0} / ${state.split_count || 0}`;
-        document.getElementById("version-chain-copy").textContent = state.version_summary?.chain
+        setText("sync-mode", state.auto_sync_enabled ? "Auto Sync On" : "Auto Sync Off");
+        setText("system-banner-title", systemBannerTitle(state));
+        setText("system-banner-text", systemBannerText(state));
+        setText("phase-main", phaseTitle(state.flight_action_phase));
+        setText("phase-note", phaseNote(state));
+        setText("vehicle-title", vehicleTitle(state));
+        setText("vehicle-note", vehicleNote(state));
+        setText("meta-profile", state.sim_profile || "--");
+        setText("meta-mode", state.mode_text || "--");
+        setText("armed-flag", state.armed ? "Yes" : "No");
+        setText("landed-flag", state.landed_state_text || "--");
+        setText("meta-alt", formatNumber(state.takeoff_altitude, " m"));
+        setText("meta-current-alt", formatNumber(state.relative_altitude_m, " m"));
+        setText("sync-time", state.last_sync_time > 0 ? `${state.last_sync_time.toFixed(1)}s` : "--");
+        setText("diff-count", state.last_diff_count || 0);
+        setText("reboot-needed", state.reboot_required ? "Yes" : "No");
+        setText("cmd-result", state.last_command_result || "--");
+        setText("safety-mode-flag", state.safety_filters_enabled ? "Filters On" : "Filters Off");
+        setText("deferred-flag", state.deferred ? "Yes" : "No");
+        setText("ready-flag", state.flight_ready ? "Ready" : "Not ready");
+        setText("ap-count", state.autopilot_param_count || 0);
+        setText("ref-count", state.reference_param_count || 0);
+        setText("sync-summary", `${state.last_sync_acked || 0} / ${state.verified_count || 0} / ${state.retry_success_count || 0} / ${state.failed_count || 0}`);
+        setText("gz-gui-flag", state.gz_gui_running ? "Open" : "Closed");
+        setText("takeoff-behavior", state.takeoff_behavior || "Takeoff behavior is unavailable.");
+        setText("landing-behavior", state.landing_behavior || "Landing behavior is unavailable.");
+        setText("sync-policy", state.server_sync_policy || "--");
+        setText("filtered-count", state.filtered_count || 0);
+        setText("source-filtered-count", state.source_filtered_count || 0);
+        setText("filtered-summary", state.filtered_summary || "No changed parameters were blocked.");
+        setText("source-filtered-summary", state.source_filtered_summary || "No reference parameters are outside the active sync scope.");
+        setText("version-chain", state.version_chain || "--");
+        setText("ref-version", state.ref_version || state.version_summary?.reference_version || "--");
+        setText("ap-version", state.ap_version || state.version_summary?.autopilot_version || "--");
+        setText("mapped-count", state.mapped_count || 0);
+        setText("removed-split-count", `${state.removed_count || 0} / ${state.split_count || 0}`);
+        setText("version-chain-copy", state.version_summary?.chain
             ? `Reference ${state.version_summary.reference_version} mapped into PX4 ${state.version_summary.autopilot_version} through ${state.version_summary.chain}.`
-            : "Mapping details appear here when a reference version differs from active PX4.";
-        document.getElementById("stock-source").textContent = state.stock_defaults_source || "--";
-        document.getElementById("reset-mode-text").textContent = state.reset_mode_text || document.getElementById("reset-mode-text").textContent;
-        document.getElementById("sync-status-text").textContent = state.sync_status_text || "No sync status yet.";
+            : "Mapping details appear here when a reference version differs from active PX4.");
+        setText("stock-source", state.stock_defaults_source || "--");
+        if (byId("reset-mode-text")) {
+            setText("reset-mode-text", state.reset_mode_text || byId("reset-mode-text").textContent);
+        }
+        setText("sync-status-text", state.sync_status_text || "No sync status yet.");
 
         const messageItems = [];
         if (state.last_statustext) messageItems.push(`STATUSTEXT: ${state.last_statustext}`);
@@ -528,10 +565,10 @@ async function pollState() {
             4
         );
 
-        document.getElementById("arch-version-count").textContent = `${state.mapped_count || 0} mapped`;
-        document.getElementById("arch-filter-count").textContent = `${state.filtered_count || 0} filtered`;
-        document.getElementById("arch-ground-gate").textContent = state.deferred ? "Deferred" : (state.flight_ready ? "Safe" : "Watching");
-        document.getElementById("arch-event-count").textContent = `${(state.recent_events || []).length} events`;
+        setText("arch-version-count", `${state.mapped_count || 0} mapped`);
+        setText("arch-filter-count", `${state.filtered_count || 0} filtered`);
+        setText("arch-ground-gate", state.deferred ? "Deferred" : (state.flight_ready ? "Safe" : "Watching"));
+        setText("arch-event-count", `${(state.recent_events || []).length} events`);
 
         updateButtons(state);
     } catch (error) {
@@ -539,19 +576,21 @@ async function pollState() {
     }
 }
 
-const logEl = document.getElementById("log-container");
-const evtSource = new EventSource("/stream");
-evtSource.onmessage = (event) => {
-    const line = document.createElement("div");
-    const text = event.data;
-    line.className = "log-line";
-    if (text.includes("[WARNING]")) line.classList.add("warn");
-    if (text.includes("[ERROR]")) line.classList.add("error");
-    line.textContent = text;
-    logEl.appendChild(line);
-    while (logEl.children.length > 260) logEl.removeChild(logEl.firstChild);
-    logEl.scrollTop = logEl.scrollHeight;
-};
+const logEl = byId("log-container");
+if (logEl) {
+    const evtSource = new EventSource("/stream");
+    evtSource.onmessage = (event) => {
+        const line = document.createElement("div");
+        const text = event.data;
+        line.className = "log-line";
+        if (text.includes("[WARNING]")) line.classList.add("warn");
+        if (text.includes("[ERROR]")) line.classList.add("error");
+        line.textContent = text;
+        logEl.appendChild(line);
+        while (logEl.children.length > 260) logEl.removeChild(logEl.firstChild);
+        logEl.scrollTop = logEl.scrollHeight;
+    };
+}
 
 setInterval(pollState, 1000);
 pollState();
