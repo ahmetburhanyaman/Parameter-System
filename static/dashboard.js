@@ -189,6 +189,15 @@ function filteredViolationsForSelection(state) {
 
 function renderSafetyGroupControls(groups) {
     const el = document.getElementById("filter-group-controls");
+    if (!currentState?.safety_filters_enabled) {
+        selectedSafetyGroups = new Set();
+        safetySelectionHydrated = false;
+        lastSafetyGroupLabels = [];
+        updateSafetySelectionNote("Safety filters are disabled. Future syncs will use the full mapped server reference.");
+        el.innerHTML = `<span class="chip">Safety filters are disabled</span>`;
+        return;
+    }
+
     if (!groups || groups.length === 0) {
         selectedSafetyGroups = new Set();
         safetySelectionHydrated = false;
@@ -299,10 +308,16 @@ function renderFilteredGroups(groups, visibleViolations) {
 }
 
 function renderSafetyExplorer(state) {
-    renderSafetyGroupControls(state.filtered_groups || []);
+    const groups = state.source_filtered_groups || [];
+    renderSafetyGroupControls(groups);
+    if (!state.safety_filters_enabled) {
+        document.getElementById("filtered-groups-grid").innerHTML = `<div class="empty-state">Safety filters are disabled.</div>`;
+        renderListPanel("filtered-box", [], "Safety filters are disabled.");
+        return;
+    }
     const visibleViolations = filteredViolationsForSelection(state);
     const visibleNames = visibleViolations.map((item) => `${item.name} — ${item.reason}`);
-    renderFilteredGroups(state.filtered_groups || [], visibleViolations);
+    renderFilteredGroups(groups, visibleViolations);
     renderListPanel("filtered-box", visibleNames, "No filtered server parameters.");
 }
 
@@ -361,12 +376,27 @@ function updateButtons(state) {
     document.getElementById("btn-reboot").disabled = !state.px4_connected || !onGround || state.armed || busy;
     document.getElementById("btn-reset-stock").disabled = !state.px4_connected || !onGround || state.armed || busy;
     document.getElementById("btn-force-reset-sitl").disabled = state.reconnect_pending || state.flight_action_phase === "rebooting";
+    document.getElementById("btn-safety-toggle").disabled = busy;
     document.getElementById("btn-sync-toggle").textContent = state.auto_sync_enabled ? "Pause Sync" : "Enable Sync";
+    document.getElementById("btn-safety-toggle").textContent = state.safety_filters_enabled ? "Disable Filters" : "Enable Filters";
 }
 
 async function toggleSync() {
     if (!currentState) return;
     const endpoint = currentState.auto_sync_enabled ? "/api/sync/pause" : "/api/sync/resume";
+    await runAction(endpoint);
+}
+
+async function toggleSafetyFilters() {
+    if (!currentState) return;
+    const disabling = currentState.safety_filters_enabled;
+    if (disabling) {
+        const ok = window.confirm(
+            "Disable all safety filters for future syncs? Ground-only write protection will still stay active."
+        );
+        if (!ok) return;
+    }
+    const endpoint = disabling ? "/api/safety/disable" : "/api/safety/enable";
     await runAction(endpoint);
 }
 
@@ -443,6 +473,7 @@ async function pollState() {
         document.getElementById("diff-count").textContent = state.last_diff_count || 0;
         document.getElementById("reboot-needed").textContent = state.reboot_required ? "Yes" : "No";
         document.getElementById("cmd-result").textContent = state.last_command_result || "--";
+        document.getElementById("safety-mode-flag").textContent = state.safety_filters_enabled ? "On" : "Off";
         document.getElementById("deferred-flag").textContent = state.deferred ? "Yes" : "No";
         document.getElementById("ready-flag").textContent = state.flight_ready ? "Yes" : "No";
         document.getElementById("ap-count").textContent = state.autopilot_param_count || 0;
@@ -453,7 +484,9 @@ async function pollState() {
         document.getElementById("landing-behavior").textContent = state.landing_behavior || "Landing behavior is unavailable.";
         document.getElementById("sync-policy").textContent = state.server_sync_policy || "--";
         document.getElementById("filtered-count").textContent = state.filtered_count || 0;
-        document.getElementById("filtered-summary").textContent = state.filtered_summary || "No filtered parameters.";
+        document.getElementById("source-filtered-count").textContent = state.source_filtered_count || 0;
+        document.getElementById("filtered-summary").textContent = state.filtered_summary || "No changed parameters were blocked.";
+        document.getElementById("source-filtered-summary").textContent = state.source_filtered_summary || "No reference parameters are outside the active sync scope.";
         document.getElementById("version-chain").textContent = state.version_chain || "--";
         document.getElementById("ref-version").textContent = state.ref_version || state.version_summary?.reference_version || "--";
         document.getElementById("ap-version").textContent = state.ap_version || state.version_summary?.autopilot_version || "--";

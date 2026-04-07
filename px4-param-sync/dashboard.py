@@ -143,6 +143,22 @@ def api_sync_resume():
     return jsonify(controller.request_auto_sync(True))
 
 
+@app.route("/api/safety/enable", methods=["POST"])
+def api_safety_enable():
+    controller = runtime.controller
+    if controller is None:
+        return jsonify({"ok": False, "error": "Controller is not running"})
+    return jsonify(controller.request_safety_filters(True))
+
+
+@app.route("/api/safety/disable", methods=["POST"])
+def api_safety_disable():
+    controller = runtime.controller
+    if controller is None:
+        return jsonify({"ok": False, "error": "Controller is not running"})
+    return jsonify(controller.request_safety_filters(False))
+
+
 @app.route("/api/land", methods=["POST"])
 def api_land():
     return _run_action("land", timeout=30.0)

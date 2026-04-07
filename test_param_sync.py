@@ -226,6 +226,11 @@ class ParamSyncHelperTests(unittest.TestCase):
         self.assertIn("filtered_params", snapshot)
         self.assertIn("filtered_summary", snapshot)
         self.assertIn("filtered_groups", snapshot)
+        self.assertIn("source_filtered_count", snapshot)
+        self.assertIn("source_filtered_params", snapshot)
+        self.assertIn("source_filtered_summary", snapshot)
+        self.assertIn("source_filtered_groups", snapshot)
+        self.assertIn("safety_filters_enabled", snapshot)
         self.assertIn("server_sync_policy", snapshot)
         self.assertIn("local_owned_params", snapshot)
         self.assertIn("recent_events", snapshot)
@@ -246,6 +251,19 @@ class ParamSyncHelperTests(unittest.TestCase):
         self.assertTrue(resumed["ok"])
         self.assertTrue(app.snapshot()["auto_sync_enabled"])
         self.assertIn("enabled", app.snapshot()["sync_status_text"].lower())
+
+    def test_request_safety_filters_updates_mode(self):
+        app = ParamSyncApp("https://example.com/reference.params", "udpin:localhost:14540")
+
+        disabled = app.request_safety_filters(False)
+        self.assertTrue(disabled["ok"])
+        self.assertFalse(app.snapshot()["safety_filters_enabled"])
+        self.assertEqual(app.snapshot()["server_sync_policy"], "disabled by operator")
+
+        enabled = app.request_safety_filters(True)
+        self.assertTrue(enabled["ok"])
+        self.assertTrue(app.snapshot()["safety_filters_enabled"])
+        self.assertEqual(app.snapshot()["server_sync_policy"], "allowlist-first")
 
     def test_handle_reference_change_auto_applies_when_ground_safe(self):
         app = ParamSyncApp("https://example.com/reference.params", "udpin:localhost:14540")
@@ -403,15 +421,59 @@ class ParamSyncHelperTests(unittest.TestCase):
 
         self.assertTrue(result["ok"])
         snapshot = app.snapshot()
-        self.assertEqual(snapshot["filtered_count"], 1)
-        self.assertTrue(any("SYS_AUTOSTART" in item for item in snapshot["filtered_params"]))
-        self.assertEqual(snapshot["filtered_groups"][0]["label"], "Airframe identity")
+        self.assertEqual(snapshot["filtered_count"], 0)
+        self.assertEqual(snapshot["source_filtered_count"], 1)
+        self.assertTrue(any("SYS_AUTOSTART" in item for item in snapshot["source_filtered_params"]))
+        self.assertEqual(snapshot["source_filtered_groups"][0]["label"], "Airframe identity")
         self.assertEqual(snapshot["last_diff_count"], 1)
         self.assertIn("Sync started", sent_messages)
-        self.assertTrue(any(msg.startswith("Params filtered:") for msg in sent_messages))
+        self.assertTrue(any(msg.startswith("Reference scoped:") for msg in sent_messages))
         self.assertTrue(any(msg.startswith("Params updated:") for msg in sent_messages))
         self.assertIn("Sync complete", sent_messages)
         self.assertTrue(any(event["title"] == "Sync complete" for event in snapshot["recent_events"]))
+
+    def test_do_sync_with_safety_filters_disabled_skips_scope_filtering(self):
+        app = ParamSyncApp("https://example.com/reference.params", "udpin:localhost:14540")
+        app.request_safety_filters(False)
+        app.reference._params = {
+            "SYS_AUTOSTART": (1040, 6),
+            "RTL_RETURN_ALT": (50.0, 9),
+        }
+        app.autopilot._connected = True
+        app.autopilot._last_heartbeat = time.time()
+        app.autopilot._armed = False
+        app.autopilot._landed_state = 1
+        app.autopilot._last_landed_state_update = time.time()
+        app.autopilot._on_ground_since = time.time() - 5
+        app.autopilot._disarmed_since = time.time() - 5
+        app.autopilot._params = {"RTL_RETURN_ALT": (45.0, 9), "SYS_AUTOSTART": (4004, 6)}
+        app._ap_version = "1.17"
+
+        captured = {}
+
+        def fake_sync(diff, should_cancel=None):
+            captured["diff"] = diff
+            return SimpleNamespace(
+                acked=len(diff),
+                verified=len(diff),
+                retry_success=0,
+                failed=0,
+                total=len(diff),
+                elapsed=0.5,
+                batch_delay_ms=3.0,
+                details=[],
+                cancelled=False,
+            )
+
+        app.synchronizer.sync_batch = fake_sync
+
+        result = app._do_sync(reason="manual")
+
+        self.assertTrue(result["ok"])
+        names = {name for name, _, _ in captured["diff"]}
+        self.assertIn("RTL_RETURN_ALT", names)
+        self.assertEqual(app.snapshot()["source_filtered_count"], 0)
+        self.assertEqual(app.snapshot()["filtered_count"], 0)
 
     def test_do_sync_uses_visible_severity_for_sync_lifecycle_messages(self):
         app = ParamSyncApp("https://example.com/reference.params", "udpin:localhost:14540")

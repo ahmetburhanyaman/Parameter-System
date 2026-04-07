@@ -296,22 +296,40 @@ def format_param_update_detail(details: list[dict], failed: int = 0) -> str:
     return "No parameter writes were needed."
 
 
-def format_filtered_message(violations: list[dict]) -> str:
-    """Compact QGC message summarizing filtered server params."""
+def format_scoped_message(violations: list[dict]) -> str:
+    """Compact QGC message summarizing reference params excluded by policy."""
     filtered = [item["name"] for item in violations if item.get("action") == "filtered"]
     if not filtered:
         return ""
-    return f"Params filtered: {len(filtered)}"[:50]
+    return f"Reference scoped: {len(filtered)}"[:50]
+
+
+def format_scoped_detail(violations: list[dict]) -> str:
+    filtered = [item["name"] for item in violations if item.get("action") == "filtered"]
+    if not filtered:
+        return "No reference parameters were excluded by policy."
+    preview = ", ".join(filtered[:4])
+    extra = len(filtered) - min(len(filtered), 4)
+    suffix = f" (+{extra} more)" if extra > 0 else ""
+    return f"Excluded {len(filtered)} reference parameters from sync scope. Examples: {preview}{suffix}."
+
+
+def format_filtered_message(violations: list[dict]) -> str:
+    """Compact QGC message summarizing changed params blocked by safety."""
+    filtered = [item["name"] for item in violations if item.get("action") == "filtered"]
+    if not filtered:
+        return ""
+    return f"Params blocked: {len(filtered)}"[:50]
 
 
 def format_filtered_detail(violations: list[dict]) -> str:
     filtered = [item["name"] for item in violations if item.get("action") == "filtered"]
     if not filtered:
-        return "No server parameters were filtered."
+        return "No changed parameters were blocked."
     preview = ", ".join(filtered[:4])
     extra = len(filtered) - min(len(filtered), 4)
     suffix = f" (+{extra} more)" if extra > 0 else ""
-    return f"Filtered {len(filtered)} server parameters. Examples: {preview}{suffix}."
+    return f"Blocked {len(filtered)} changed parameters. Examples: {preview}{suffix}."
 
 
 def format_mapping_message(stats: dict, version_chain: str) -> str:
@@ -342,11 +360,21 @@ def format_mapping_detail(stats: dict, version_chain: str) -> str:
 def format_filtered_summary(violations: list[dict]) -> str:
     filtered = [item["name"] for item in violations if item.get("action") == "filtered"]
     if not filtered:
-        return "No server parameters were filtered"
+        return "No changed parameters were blocked"
     preview = ", ".join(filtered[:4])
     extra = len(filtered) - min(len(filtered), 4)
     suffix = f" (+{extra} more)" if extra > 0 else ""
-    return f"{len(filtered)} filtered: {preview}{suffix}"
+    return f"{len(filtered)} blocked: {preview}{suffix}"
+
+
+def format_scoped_summary(violations: list[dict]) -> str:
+    filtered = [item["name"] for item in violations if item.get("action") == "filtered"]
+    if not filtered:
+        return "No reference parameters are outside the active sync scope"
+    preview = ", ".join(filtered[:4])
+    extra = len(filtered) - min(len(filtered), 4)
+    suffix = f" (+{extra} more)" if extra > 0 else ""
+    return f"{len(filtered)} scoped out: {preview}{suffix}"
 
 
 FILTER_GROUP_RULES = (
@@ -392,6 +420,14 @@ def summarize_filtered_groups(violations: list[dict]) -> list[dict]:
             ordered.append(groups.pop(label))
     ordered.extend(sorted(groups.values(), key=lambda item: (-item["count"], item["label"])))
     return ordered
+
+
+def annotate_filtered_violations(violations: list[dict]) -> list[dict]:
+    annotated = []
+    for item in violations:
+        group = filtered_group_name(item["name"], item["reason"]) if item.get("action") == "filtered" else "Warnings"
+        annotated.append({**item, "group": group})
+    return annotated
 
 
 # ---------------------------------------------------------------------------
@@ -1275,6 +1311,7 @@ class ParamSyncApp:
         self._cancel_sync_requested = False
         self._sim_profile = sim_profile
         self._sitl_manager = os.path.abspath(sitl_manager) if sitl_manager else None
+        self._safety_filters_enabled = True
         self.qgc_notifier = QGCNotifier()
         self.safety = SafetyChecker(sim_profile) if HAS_PARAM_MAP else None
         self.reboot = RebootDetector() if HAS_PARAM_MAP else None
@@ -1285,7 +1322,7 @@ class ParamSyncApp:
         self._stock_defaults_source = self._detect_stock_defaults_source()
         if self.safety:
             self._set_state(
-                server_sync_policy=self.safety.server_sync_policy(),
+                server_sync_policy=self._sync_policy_text(),
                 local_owned_params=self.safety.local_owned_params(),
                 stock_defaults_source=self._stock_defaults_source,
             )
@@ -1330,6 +1367,11 @@ class ParamSyncApp:
             "filtered_params": [],
             "filtered_summary": "No server parameters were filtered",
             "filtered_groups": [],
+            "source_filtered_count": 0,
+            "source_filtered_params": [],
+            "source_filtered_summary": "No reference parameters are outside the active sync scope",
+            "source_filtered_groups": [],
+            "safety_filters_enabled": True,
             "server_sync_policy": "allowlist-first" if HAS_PARAM_MAP else "basic",
             "local_owned_params": SafetyChecker.local_owned_params() if HAS_PARAM_MAP else [],
             "reboot_required": False,
@@ -1488,6 +1530,41 @@ class ParamSyncApp:
 
     def _notify_sync_error(self, text: str, detail: str = "", dedupe_key: str | None = None):
         self._emit_sync_event("error", text, text, detail, dedupe_key=dedupe_key)
+
+    def _sync_policy_text(self) -> str:
+        if not self.safety:
+            return "basic"
+        return self.safety.server_sync_policy() if self._safety_filters_enabled else "disabled by operator"
+
+    def request_safety_filters(self, enabled: bool) -> dict:
+        self._safety_filters_enabled = bool(enabled)
+        policy = self._sync_policy_text()
+        if enabled:
+            detail = "Allowlist-first safety filtering is enabled for future syncs."
+            self._emit_sync_event("warning", "Safety filters enabled", "Safety filters enabled", detail, dedupe_key="safety-filters-enabled")
+            self._set_state(
+                safety_filters_enabled=True,
+                server_sync_policy=policy,
+                sync_status_text="Safety filters are enabled",
+            )
+        else:
+            detail = "Safety filtering is disabled. Future syncs can write the full mapped server reference while still respecting the ground-only write gate."
+            self._emit_sync_event("error", "Safety filters disabled", "Safety filters disabled", detail, dedupe_key="safety-filters-disabled")
+            self._set_state(
+                safety_filters_enabled=False,
+                server_sync_policy=policy,
+                sync_status_text="Safety filters are disabled for future syncs",
+                filtered_count=0,
+                filtered_params=[],
+                filtered_summary="Safety filters are disabled",
+                filtered_groups=[],
+                source_filtered_count=0,
+                source_filtered_params=[],
+                source_filtered_summary="Safety filters are disabled",
+                source_filtered_groups=[],
+                safety_violations=[],
+            )
+        return {"ok": True, "safety_filters_enabled": enabled, "server_sync_policy": policy}
 
     def _detect_stock_defaults_source(self) -> str:
         airframe = "4004_gz_standard_vtol" if self._sim_profile == "gz_standard_vtol" else "10043_sihsim_standard_vtol"
@@ -2006,15 +2083,16 @@ class ParamSyncApp:
                 mapping_log.extend(self.profile_adapter.get_mapping_report())
                 stats["mapped"] += self.profile_adapter.stats["runtime_profile"]
 
-        if self.safety and ref_params:
+        if self.safety and self._safety_filters_enabled and ref_params:
             ref_params, filtered_violations = self.safety.filter_params(ref_params, server_sync=True)
 
-        filtered_only = [item for item in filtered_violations if item.get("action") == "filtered"]
-        filtered_params = [
+        annotated_violations = annotate_filtered_violations(filtered_violations)
+        filtered_only = [item for item in annotated_violations if item.get("action") == "filtered"]
+        source_filtered_params = [
             f"{item['name']} — {item['reason']}"
             for item in filtered_only[:100]
         ]
-        filtered_groups = summarize_filtered_groups(filtered_only)
+        source_filtered_groups = summarize_filtered_groups(filtered_only)
         version_summary = {
             "reference_version": self._ref_version or "unknown",
             "autopilot_version": self._ap_version or "unknown",
@@ -2033,14 +2111,20 @@ class ParamSyncApp:
             split_count=stats["split"],
             mapping_log=mapping_log[:100],
             version_chain=version_chain or f"v{self._ap_version or self._ref_version or 'unknown'}",
-            filtered_count=len(filtered_only),
-            filtered_params=filtered_params,
-            filtered_summary=format_filtered_summary(filtered_only),
-            filtered_groups=filtered_groups,
-            safety_violations=filtered_violations[:100],
+            source_filtered_count=len(filtered_only),
+            source_filtered_params=source_filtered_params,
+            source_filtered_summary=format_scoped_summary(filtered_only) if self._safety_filters_enabled else "Safety filters are disabled",
+            source_filtered_groups=source_filtered_groups,
+            safety_violations=annotated_violations[:100] if self._safety_filters_enabled else [],
+            filtered_count=0,
+            filtered_params=[],
+            filtered_summary="No changed parameters were blocked",
+            filtered_groups=[],
+            safety_filters_enabled=self._safety_filters_enabled,
+            server_sync_policy=self._sync_policy_text(),
             version_summary=version_summary,
         )
-        return ref_params, mapping_log, stats, version_chain, filtered_violations
+        return ref_params, mapping_log, stats, version_chain, annotated_violations
 
     def _do_sync(self, reason: str = "manual") -> dict:
         if not self.reference.params:
@@ -2126,27 +2210,43 @@ class ParamSyncApp:
                     dedupe_key=f"{cycle_key}:mapping",
                 )
 
-            filtered_message = format_filtered_message(filtered_violations)
-            if filtered_message:
+            scoped_message = format_scoped_message(filtered_violations)
+            if scoped_message:
                 self._emit_sync_event(
                     "info",
-                    "Safety filter",
-                    filtered_message,
-                    format_filtered_detail(filtered_violations),
-                    dedupe_key=f"{cycle_key}:filtered",
+                    "Reference scope",
+                    scoped_message,
+                    format_scoped_detail(filtered_violations),
+                    dedupe_key=f"{cycle_key}:scope",
                 )
 
             diff = self.synchronizer.compute_diff(ref_params, self.autopilot.params)
 
             safety_violations = []
-            if self.safety:
+            if self.safety and self._safety_filters_enabled:
                 diff, safety_violations = self.safety.filter_diff(diff, server_sync=True)
-            all_violations = filtered_violations + safety_violations
+            annotated_diff_violations = annotate_filtered_violations(safety_violations)
+            blocked_changed = [item for item in annotated_diff_violations if item.get("action") == "filtered"]
+            all_violations = filtered_violations + annotated_diff_violations
             self._set_state(
                 safety_violations=all_violations[:100],
+                filtered_count=len(blocked_changed),
+                filtered_params=[f"{item['name']} — {item['reason']}" for item in blocked_changed[:100]],
+                filtered_summary=format_filtered_summary(blocked_changed),
+                filtered_groups=summarize_filtered_groups(blocked_changed),
                 last_diff_count=len(diff),
                 missing_params=len(self.synchronizer._missing_logged),
             )
+
+            diff_filtered_message = format_filtered_message(annotated_diff_violations)
+            if diff_filtered_message:
+                self._emit_sync_event(
+                    "warning",
+                    "Changed params blocked",
+                    diff_filtered_message,
+                    format_filtered_detail(annotated_diff_violations),
+                    dedupe_key=f"{cycle_key}:blocked",
+                )
 
             if not diff:
                 log.info("All parameters are already in sync")

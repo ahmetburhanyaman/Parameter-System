@@ -146,10 +146,12 @@
                     <div class="button-row">
                         <button class="btn btn-primary" id="btn-sync-toggle" onclick="toggleSync()">Enable Sync</button>
                         <button class="btn btn-secondary" id="btn-sync-now" onclick="runAction('/api/sync/now')">Sync Now</button>
+                        <button class="btn btn-secondary" id="btn-safety-toggle" onclick="toggleSafetyFilters()">Disable Filters</button>
                     </div>
                     <div class="meta-pairs">
                         <div><span>Last sync</span><strong id="sync-time">--</strong></div>
                         <div><span>Diff</span><strong id="diff-count">0</strong></div>
+                        <div><span>Safety</span><strong id="safety-mode-flag">On</strong></div>
                         <div><span>Deferred</span><strong id="deferred-flag">No</strong></div>
                         <div><span>Reboot</span><strong id="reboot-needed">No</strong></div>
                     </div>
@@ -196,8 +198,12 @@
 
                 <section class="summary-strip">
                     <div class="summary-pill">
-                        <span>Filtered</span>
+                        <span>Changed blocked</span>
                         <strong id="filtered-count">0</strong>
+                    </div>
+                    <div class="summary-pill">
+                        <span>Reference scoped</span>
+                        <strong id="source-filtered-count">0</strong>
                     </div>
                     <div class="summary-pill">
                         <span>Autopilot Params</span>
@@ -234,7 +240,8 @@
                 <details class="detail-block">
                     <summary>Filtered parameters</summary>
                     <div class="detail-body">
-                        <p class="detail-copy muted" id="filtered-summary">No filtered parameters.</p>
+                        <p class="detail-copy muted" id="filtered-summary">No changed parameters were blocked.</p>
+                        <p class="detail-copy muted compact-note" id="source-filtered-summary">No reference parameters are outside the active sync scope.</p>
                         <div class="badge-cloud" id="local-owned-cloud"></div>
                         <div class="list-panel" id="filtered-box">No filtered server parameters.</div>
                     </div>
