@@ -1,166 +1,333 @@
-# Design Document - PX4 Parameter Correction Software
+# PX4 Ground-Safe Sync Dashboard - Solution Notes
 
-## Overview
+This document explains the current solution in plain technical terms:
 
-This document describes the design decisions, assumptions, and trade-offs for the PX4 parameter correction software.
+- what we assumed
+- which design choices we made
+- why those choices were made
+- what the main pros and cons are
 
-## Architecture
+It reflects the current project state, not the earlier prototype.
 
-### Single-Threaded Polling Loop
+## 1. Problem We Chose To Solve
 
-The program uses a single-threaded design with a polling loop. This was chosen over multi-threaded or async approaches for several reasons:
+The product goal is intentionally narrow:
 
-**Pros:**
-- pymavlink's `recv_match()` is not thread-safe; single-threaded avoids race conditions
-- Simple to reason about, debug, and maintain
-- No need for locks or synchronization primitives
-- The 10-second timing requirement is easily met with a simple poll
+1. Read a server-side PX4 reference parameter file.
+2. Make the active PX4 vehicle match that reference safely.
+3. Never write parameters while the vehicle is airborne.
+4. Show sync activity clearly both in the web dashboard and in QGroundControl.
+5. Survive PX4 version differences between the reference and the active vehicle.
 
-**Cons:**
-- HTTP fetch briefly blocks MAVLink message processing (mitigated by 8-second timeout and small file size ~24KB)
-- Cannot process MAVLink messages during parameter sync burst
+This is not a general-purpose PX4 tuning tool. It is a safety-constrained sync and demo dashboard.
 
-**Alternative considered:** Using `threading.Thread` for HTTP fetches with a `Queue` for results. Rejected because the added complexity is not justified given the small file size and fast network response.
+## 2. Core Assumptions
 
-### Port Architecture
+The current solution assumes the following:
 
-PX4 SITL exposes multiple MAVLink links:
+1. PX4 SITL is available locally and reachable over MAVLink.
+2. The server reference file is reachable over HTTP/HTTPS.
+3. The reference file may come from an older PX4 version than the active vehicle.
+4. The reference file may include many parameters that should not be trusted as runtime authority.
+5. QGroundControl is a separate observer, not the control plane for sync.
+6. Safety matters more than matching every parameter from the server.
+7. A rejected or deferred sync is preferable to an unsafe sync.
 
-| Link | Local Port | Remote Port | Purpose |
-|------|-----------|-------------|---------|
-| GCS | 18570 | 14550 | QGroundControl |
-| Offboard/API | 14580 | 14540 | Our program |
+## 3. Main Design Choices
 
-Our program connects on the offboard link (port 14540), while QGC independently connects on the GCS link (port 14550). This prevents port conflicts and allows both to operate simultaneously.
+### 3.1 Ground-only parameter writes
 
-### QGC Notification Mechanism
+We chose to make the write primitive itself enforce safety.
 
-When our program sets a parameter via `PARAM_SET`, PX4 internally publishes a `parameter_update` uORB message. Each MAVLink instance (including the GCS link) has its own `MavlinkParametersManager` that broadcasts `PARAM_VALUE` on its channel. QGC receives this automatically -- no extra work needed in our code.
+That means `PARAM_SET` is only allowed when all of the following are true:
 
-## Key Design Decisions
+- PX4 is connected
+- landed state is fresh
+- `ON_GROUND`
+- disarmed
+- ground settle time has passed
+- disarm settle time has passed
 
-### 1. Batch Send with ACK Drain
+This was chosen instead of relying only on UI buttons or higher-level sync logic.
 
-Instead of sending one PARAM_SET and waiting for ACK before sending the next (serial approach), the program uses a **flat batch** strategy:
-1. Send all PARAM_SET messages rapidly (5ms apart)
-2. Drain ACKs for 3 seconds
+**Why**
 
-**Why?** The reference file changes on every fetch (~542 of 920 values differ between consecutive fetches). Serial approach with ACK waiting would take 50+ seconds for 460 params. Batch approach completes in **5.5 seconds** -- well within the 10-second requirement.
+- UI checks can be bypassed accidentally by future code changes.
+- A low-level guard is harder to break.
+- The safety rule becomes true for every sync entry point.
 
-**Key insight:** PX4 processes PARAM_SET messages immediately regardless of ACK delivery. If the TX buffer overflows, PX4 drops the PARAM_VALUE notification but the parameter IS updated. So no-ACK does not mean failure.
+**Pros**
 
-### 2. Blacklist for Consistently Failing Parameters
+- Strong safety boundary
+- Easier to reason about
+- Prevents accidental airborne writes even if orchestration regresses
 
-Parameters that never receive ACKs (after 5 consecutive syncs) are blacklisted and skipped. These are typically parameters that were renamed or removed between PX4 versions (reference is v1.13.2, SITL runs v1.17+).
+**Cons**
 
-### 3. Diff-Based Sync
+- Conservative behavior can delay sync after landing
+- More blocked/deferred states must be explained to operators
 
-Only parameters that differ between the reference and autopilot are updated. Combined with the batch approach, this ensures the 10-second deadline is met.
+### 3.2 Allowlist-first server sync policy
 
-### 4. Parameter Type Encoding
+We chose not to let the server reference own the whole vehicle.
 
-MAVLink encodes all parameter values as `float32` on the wire. For INT32 parameters, a bitwise memcpy (big-endian) is used:
+Instead:
 
-- **Encoding (INT32 -> float):** `struct.unpack('>f', struct.pack('>i', value))`
-- **Decoding (float -> INT32):** `struct.unpack('>i', struct.pack('>f', value))`
+- a small safe subset is allowed from the server
+- large critical classes are local-owned and filtered out
 
-This matches pymavlink's `MAVParmDict` implementation.
+Examples of local-owned groups:
 
-### 3. Landed State Detection
+- `SYS_*`
+- `VT_*`
+- `FW_*`
+- `MC_*`
+- `MPC_*`
+- `EKF2_*`
+- `CAL_*`
+- `SENS_*`
+- `BAT*`
+- `RC_*`
 
-The program monitors `EXTENDED_SYS_STATE.landed_state` to determine if the aircraft is on the ground:
+Examples of safe operational values that may be accepted:
 
-| State | Value | Param Changes Allowed |
-|-------|-------|----------------------|
-| ON_GROUND | 1 | Yes |
-| IN_AIR | 2 | No |
-| TAKEOFF | 3 | No |
-| LANDING | 4 | No |
+- RTL behavior
+- selected mission behavior values
+- selected geofence/nav values
+- selected non-identity operational settings
 
-Only `ON_GROUND` permits parameter changes. This is conservative -- even during landing approach, parameters are not modified.
+**Why**
 
-### 4. Reference File Change Detection
+- The reference file can contain airframe identity, estimator, calibration, and hardware assumptions that do not belong to the local SITL vehicle.
+- A blacklist-only approach was too fragile.
+- The system must not let the server make the vehicle “think” it is a different aircraft.
 
-The server does not support ETag or Last-Modified headers, so we compute a SHA-256 hash of the file content and compare with the previous hash. This is efficient and reliable.
+**Pros**
 
-### 5. Deferred Sync on Landing
+- Much safer against bad or mismatched references
+- Prevents the server from breaking the SITL vehicle identity
+- Makes behavior more predictable
 
-If the reference file changes while airborne, the program sets a `_deferred_sync` flag. When a landing is detected (transition from airborne to ground), it re-fetches the reference (in case it changed again) and applies the sync.
+**Cons**
 
-### 6. Missing Parameter Handling
+- Many reference parameters are intentionally ignored
+- Operators may initially think “filtering” means something is broken
+- Full parity with the server is no longer the goal
 
-- **Reference param not on autopilot:** Logged as a warning and skipped. PX4 has a fixed parameter set; non-existent parameters cannot be created.
-- **Autopilot param not in reference:** Ignored. The reference is authoritative only for the parameters it lists.
-- Each missing parameter is logged only once to avoid log spam.
+### 3.3 Version mapping before diff
 
-## Assumptions
+We chose to normalize the reference before comparing it to the vehicle.
 
-1. The reference file server is reachable via HTTP/HTTPS and responds within 8 seconds
-2. PX4 SITL runs on localhost (connection string `udpin:localhost:14540`)
-3. Only one instance of the parameter sync program runs at a time
-4. The reference file follows the QGC .params format exactly (tab-separated, 5 columns)
-5. Vehicle-Id and Component-Id in the reference are always 1 and 1
-6. Parameters that don't exist on the autopilot cannot be created dynamically
-7. The reference file is from PX4 v1.13.2 while SITL may run a different version; some parameters may have been renamed or removed between versions
+Pipeline:
 
-## Timing Analysis
+`fetch -> parse -> version map -> runtime normalize -> safety filter -> diff -> write -> verify`
 
-The 10-second requirement budget (measured on PX4 SITL):
+**Why**
 
-| Phase | Duration |
-|-------|----------|
-| Poll interval (worst case) | 3.0 s |
-| HTTP fetch (~24KB) | ~0.3 s |
-| Hash comparison + diff | ~0.01 s |
-| Batch send (~460 params x 5ms) | ~2.3 s |
-| ACK drain | 3.0 s |
-| **Total** | **~5.5 s** |
+- The reference may be from PX4 v1.13 while the active vehicle is newer.
+- Without mapping, many renamed or split parameters would appear as missing or invalid.
 
-**Measured results:** 5.5 seconds for 459 parameters on PX4 SITL (localhost). This includes ~268 confirmed ACKs out of 459 sent. The remaining ~191 params are set on PX4 but ACKs were dropped due to TX buffer overflow.
+**Pros**
 
-Note: The reference file on the test server changes values on every fetch (~542 of 920 values differ between consecutive fetches). This means every poll cycle detects changes and triggers a full sync.
+- Better compatibility across PX4 versions
+- Cleaner diff
+- More explainable behavior in the dashboard
 
-## Trade-offs
+**Cons**
 
-### Polling Interval (3 seconds)
-- **Faster polling** (1s): More responsive, but increases server load
-- **Slower polling** (10s): Lower load, but risks missing the 10-second deadline
-- **Chosen (3s):** Good balance between responsiveness and server load
+- Mapping logic adds maintenance cost
+- Incorrect mappings would be dangerous if untested
+- Mapped values still need safety filtering afterward
 
-### Rate Limiting (20ms between PARAM_SET)
-- **No delay:** Could overwhelm PX4's MAVLink TX buffer
-- **50ms delay:** Very safe, but 920 params would take 46 seconds
-- **Chosen (20ms):** Fast enough for typical diffs (<100 params) while being safe for SITL
+### 3.4 Explicit QGC lifecycle events
 
-### Single File vs. Module Architecture
-- **Multiple files:** Better separation of concerns
-- **Single file:** Simpler deployment, easier to zip and share
-- **Chosen (single file):** The total code is ~400 lines, well within single-file territory. Makes the deliverable simple.
+We chose to emit sync lifecycle updates as `STATUSTEXT` rather than relying only on PX4 parameter traffic.
 
-## Dependencies
+Examples:
 
-- `pymavlink` (2.4.49+) -- MAVLink protocol implementation
-- `urllib` (stdlib) -- HTTP fetching
-- `hashlib` (stdlib) -- SHA-256 hashing
-- `struct` (stdlib) -- Binary encoding for INT32 parameters
+- `Sync started`
+- `Version mapped: ...`
+- `Reference scoped: ...`
+- `Params updated: ...`
+- `Sync deferred: airborne`
+- `Sync complete`
 
-No external dependencies beyond `pymavlink` are required.
+**Why**
 
-## Pros and Cons Summary
+- Raw parameter traffic is not a clear operator notification channel.
+- We wanted parity between the dashboard and QGC.
 
-### Pros
-- Simple, maintainable single-file solution (~350 lines)
-- Fast: batch send completes 460+ param updates in 5.5 seconds
-- Efficient: diff-based sync, only sends changed parameters
-- QGC notifications work automatically via PX4's internal PARAM_VALUE broadcast
-- Graceful handling of version mismatches (143 missing params logged and skipped)
-- Blacklist mechanism for consistently failing params (avoids wasted retries)
-- Proper deferred sync mechanism for airborne -> ground transitions
-- Minimal dependencies (only pymavlink beyond stdlib)
+**Pros**
 
-### Cons
-- Single-threaded: HTTP fetch briefly blocks MAVLink processing (~300ms)
-- No-ACK params: ~40% of params don't receive ACK confirmation (TX buffer overflow), though they are set on PX4
-- No persistence: program restart triggers full re-sync
-- Polling-based: up to 3-second delay before detecting reference changes
-- Cannot create parameters that don't exist on the autopilot
+- Better operator visibility
+- Easier demos and debugging
+- Dashboard and QGC tell the same story
+
+**Cons**
+
+- QGC banner behavior depends on severity and QGC UX rules
+- Too many events can become noisy without dedupe
+
+### 3.5 Event dedupe
+
+We chose to dedupe repeated QGC event messages for a short cooldown window.
+
+**Why**
+
+- Auto-sync and periodic polling can otherwise spam QGC and the dashboard timeline.
+
+**Pros**
+
+- Cleaner operator experience
+- Important state changes stand out
+
+**Cons**
+
+- Repeated identical events may be suppressed even if an operator expected to see them again immediately
+
+### 3.6 Stock reset as first-class recovery
+
+We chose to make “Reset to Stock PX4 Defaults” a primary recovery path.
+
+This action restores the stock airframe script, clears temporary SITL state, restarts PX4, and respawns the vehicle.
+
+**Why**
+
+- SITL state can drift after experimentation.
+- A clean “known good” reset is more useful than many ad-hoc recovery steps.
+
+**Pros**
+
+- Reliable demo recovery
+- Fast return to a known baseline
+- Helps separate sync issues from sim issues
+
+**Cons**
+
+- It is disruptive
+- It clears temporary state by design
+
+### 3.7 Simple launcher-first operator flow
+
+We chose to provide one main launcher:
+
+```bash
+./run.sh
+```
+
+This starts PX4 SITL, the dashboard, and QGroundControl.
+
+**Why**
+
+- Demo and evaluation flow should be simple.
+- The system needs to be easy to run on another machine.
+
+**Pros**
+
+- Lower setup friction
+- Better reproducibility
+
+**Cons**
+
+- Launcher scripts need to encode more environment assumptions
+
+## 4. What We Intentionally Did Not Optimize For
+
+These were conscious non-goals:
+
+1. Full server authority over every PX4 parameter
+2. Rich multi-page dashboard navigation
+3. Advanced mission planning
+4. Heavy frontend framework adoption
+5. Supporting every possible PX4 airframe equally
+
+The system is optimized for a specific case-study workflow, not for becoming a full flight ops suite.
+
+## 5. Dashboard Design Choices
+
+The current web UI is intentionally simple:
+
+- top-heavy control surface
+- fewer sections
+- deeper technical detail only below the fold
+- operator actions first, explanation second
+
+We moved away from a dense, report-like page because it was harder to operate quickly and harder to present.
+
+**Pros**
+
+- Easier demo flow
+- Lower cognitive load
+- Better separation between “operate” and “inspect”
+
+**Cons**
+
+- Some technical information is now hidden in collapsible sections
+- Power users may want denser information on one screen
+
+## 6. Pros of the Overall Solution
+
+The current solution has these strengths:
+
+1. Stronger safety guarantees for parameter writes
+2. Clearer operator feedback in both dashboard and QGC
+3. Better behavior across PX4 version differences
+4. Cleaner recovery via stock reset
+5. Easier local setup with `setup.sh`, `doctor.sh`, and `run.sh`
+6. Better explanation of filtering, mapping, and sync state
+
+## 7. Cons and Known Trade-offs
+
+The current solution also has real trade-offs:
+
+1. The allowlist-first policy means many server parameters are intentionally ignored.
+2. QGC popup behavior is partly controlled by QGC itself, not only by us.
+3. VMware/Gazebo/PX4 SITL instability can still affect demos even when sync safety is correct.
+4. Disabling safety filters is possible for testing, but risky by design.
+5. Version-mapping logic must keep pace with future PX4 changes.
+
+## 8. Known Limits
+
+There are still limits outside the sync core:
+
+### 8.1 Simulator instability is separate from sync correctness
+
+Some VTOL behavior problems observed in SITL were caused by sim or estimator instability, not by parameter sync itself.
+
+This is why the product now emphasizes:
+
+- safe sync boundaries
+- stock reset recovery
+- clearer operator messages
+
+instead of trying to “solve” every flight-dynamics issue in the dashboard layer.
+
+### 8.2 QGC alert presentation is not fully ours to control
+
+We can send `STATUSTEXT` with suitable severity, but QGC ultimately decides how prominently each message is presented.
+
+The system therefore guarantees emission and consistency, not exact pixel-perfect QGC alert behavior in every case.
+
+## 9. Why This Solution Is Reasonable
+
+This solution is a good fit for the case because it prefers:
+
+- safety over completeness
+- explainability over magic
+- recoverability over brittle automation
+- reproducible demo flow over highly dynamic behavior
+
+That is the right bias for a case-study product intended to be shown, tested, and reasoned about by others.
+
+## 10. Recommended Operator Flow
+
+For the current product, the recommended workflow is:
+
+1. Start the system with `./run.sh`
+2. Verify PX4 and QGC are connected
+3. Keep sync paused until the vehicle is in a known good ground state
+4. Run `Sync Now` or enable auto-sync
+5. Observe QGC and dashboard events
+6. If the sim becomes messy, use `Reset to Stock PX4 Defaults`
+
+This keeps the product behavior understandable and repeatable.

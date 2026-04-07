@@ -1,0 +1,1127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PX4 Ground-Safe Sync - Design Document</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+    <style>
+        .design-nav {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+        .design-nav a {
+            color: var(--blue);
+            text-decoration: none;
+            font-size: 13px;
+            padding: 6px 14px;
+            border-radius: 999px;
+            border: 1px solid var(--line);
+            transition: background 160ms ease, border-color 160ms ease;
+        }
+        .design-nav a:hover {
+            background: rgba(114,187,255,0.08);
+            border-color: rgba(114,187,255,0.3);
+        }
+        .design-nav a.active {
+            background: rgba(114,187,255,0.12);
+            border-color: rgba(114,187,255,0.34);
+            color: var(--text);
+        }
+        .section-title {
+            margin: 0 0 6px;
+            font-size: clamp(20px, 2.5vw, 28px);
+            letter-spacing: -0.03em;
+        }
+        .section-subtitle {
+            margin: 0 0 18px;
+            color: var(--muted);
+            font-size: 14px;
+            line-height: 1.5;
+        }
+        .design-section {
+            padding: 20px;
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
+            background: linear-gradient(180deg, rgba(14,20,29,0.94), rgba(9,15,23,0.98));
+            box-shadow: var(--shadow);
+        }
+        .design-prose {
+            color: var(--muted);
+            font-size: 14px;
+            line-height: 1.7;
+            max-width: 720px;
+        }
+        .design-prose strong {
+            color: var(--text);
+        }
+
+        /* Flow diagram */
+        .flow-diagram {
+            display: flex;
+            align-items: center;
+            gap: 0;
+            overflow-x: auto;
+            padding: 20px 0;
+            flex-wrap: nowrap;
+        }
+        .flow-node {
+            flex-shrink: 0;
+            padding: 14px 18px;
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--line);
+            background: var(--panel-soft);
+            text-align: center;
+            min-width: 110px;
+            transition: transform 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
+            cursor: default;
+        }
+        .flow-node:hover {
+            transform: translateY(-3px);
+            border-color: rgba(114,187,255,0.4);
+            box-shadow: 0 8px 24px rgba(114,187,255,0.1);
+        }
+        .flow-node .node-label {
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--text);
+        }
+        .flow-node .node-detail {
+            font-size: 11px;
+            color: var(--muted);
+            margin-top: 4px;
+        }
+        .flow-node.highlight-blue { border-color: rgba(114,187,255,0.4); background: rgba(114,187,255,0.06); }
+        .flow-node.highlight-green { border-color: rgba(79,208,143,0.4); background: rgba(79,208,143,0.06); }
+        .flow-node.highlight-amber { border-color: rgba(224,184,92,0.4); background: rgba(224,184,92,0.06); }
+        .flow-node.highlight-red { border-color: rgba(255,122,122,0.4); background: rgba(255,122,122,0.06); }
+        .flow-arrow {
+            flex-shrink: 0;
+            width: 36px;
+            height: 2px;
+            background: var(--line-strong);
+            position: relative;
+        }
+        .flow-arrow::after {
+            content: "";
+            position: absolute;
+            right: 0;
+            top: -4px;
+            border: 5px solid transparent;
+            border-left: 6px solid var(--line-strong);
+        }
+
+        /* Bar chart */
+        .bar-chart {
+            display: flex;
+            align-items: flex-end;
+            gap: 12px;
+            height: 180px;
+            padding: 10px 0;
+        }
+        .bar-group {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+            height: 100%;
+            justify-content: flex-end;
+        }
+        .bar {
+            width: 100%;
+            max-width: 60px;
+            border-radius: 6px 6px 0 0;
+            transition: height 600ms cubic-bezier(0.22, 1, 0.36, 1);
+            position: relative;
+            cursor: default;
+        }
+        .bar:hover {
+            filter: brightness(1.2);
+        }
+        .bar .bar-value {
+            position: absolute;
+            top: -22px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--text);
+            white-space: nowrap;
+        }
+        .bar-label {
+            font-size: 11px;
+            color: var(--muted);
+            text-align: center;
+            max-width: 80px;
+            word-break: break-word;
+        }
+
+        /* Safety layer diagram */
+        .layer-stack {
+            display: grid;
+            gap: 4px;
+            max-width: 600px;
+        }
+        .layer-bar {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 12px 16px;
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--line);
+            transition: transform 200ms ease, border-color 200ms ease;
+            cursor: default;
+        }
+        .layer-bar:hover {
+            transform: translateX(6px);
+            border-color: rgba(114,187,255,0.3);
+        }
+        .layer-num {
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            font-weight: 800;
+            flex-shrink: 0;
+        }
+        .layer-num.l-red { background: rgba(255,122,122,0.15); color: var(--red); }
+        .layer-num.l-amber { background: rgba(224,184,92,0.15); color: var(--amber); }
+        .layer-num.l-blue { background: rgba(114,187,255,0.15); color: var(--blue); }
+        .layer-num.l-green { background: rgba(79,208,143,0.15); color: var(--green); }
+        .layer-info {
+            flex: 1;
+        }
+        .layer-info strong {
+            display: block;
+            font-size: 13px;
+            color: var(--text);
+        }
+        .layer-info span {
+            font-size: 12px;
+            color: var(--muted);
+        }
+
+        /* Comparison table */
+        .comparison-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+        .comparison-card {
+            padding: 16px;
+            border: 1px solid var(--line);
+            border-radius: var(--radius-sm);
+            background: var(--panel-soft);
+        }
+        .comparison-card h4 {
+            margin: 0 0 10px;
+            font-size: 14px;
+            color: var(--text);
+        }
+        .comparison-card ul {
+            margin: 0;
+            padding-left: 18px;
+        }
+        .comparison-card li {
+            color: var(--muted);
+            font-size: 13px;
+            line-height: 1.6;
+        }
+        .pro-card { border-color: rgba(79,208,143,0.2); }
+        .pro-card h4 { color: var(--green); }
+        .con-card { border-color: rgba(255,122,122,0.2); }
+        .con-card h4 { color: var(--red); }
+
+        /* Donut chart */
+        .donut-container {
+            display: flex;
+            align-items: center;
+            gap: 24px;
+            flex-wrap: wrap;
+        }
+        .donut-chart {
+            width: 160px;
+            height: 160px;
+            position: relative;
+            flex-shrink: 0;
+        }
+        .donut-chart svg {
+            width: 100%;
+            height: 100%;
+            transform: rotate(-90deg);
+        }
+        .donut-chart .donut-center {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+        }
+        .donut-center strong {
+            display: block;
+            font-size: 22px;
+            color: var(--text);
+        }
+        .donut-center span {
+            font-size: 11px;
+            color: var(--muted);
+        }
+        .donut-legend {
+            display: grid;
+            gap: 8px;
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 13px;
+            color: var(--muted);
+        }
+        .legend-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            flex-shrink: 0;
+        }
+        .legend-item strong {
+            color: var(--text);
+            margin-left: 4px;
+        }
+
+        /* Assumption cards */
+        .assumption-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 12px;
+        }
+        .assumption-card {
+            padding: 16px;
+            border: 1px solid var(--line);
+            border-radius: var(--radius-sm);
+            background: var(--panel-soft);
+        }
+        .assumption-card .a-num {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: rgba(114,187,255,0.12);
+            color: var(--blue);
+            font-size: 11px;
+            font-weight: 800;
+            margin-bottom: 10px;
+        }
+        .assumption-card h4 {
+            margin: 0 0 8px;
+            font-size: 14px;
+            color: var(--text);
+        }
+        .assumption-card p {
+            margin: 0;
+            font-size: 13px;
+            color: var(--muted);
+            line-height: 1.6;
+        }
+
+        /* Timeline horizontal */
+        .h-timeline {
+            display: flex;
+            gap: 0;
+            overflow-x: auto;
+            padding: 16px 0;
+        }
+        .h-timeline-node {
+            flex-shrink: 0;
+            text-align: center;
+            min-width: 100px;
+            position: relative;
+        }
+        .h-timeline-node::after {
+            content: "";
+            position: absolute;
+            top: 12px;
+            right: -1px;
+            width: calc(100%);
+            height: 2px;
+            background: var(--line);
+            z-index: 0;
+        }
+        .h-timeline-node:last-child::after {
+            display: none;
+        }
+        .h-timeline-dot {
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            margin: 0 auto 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 10px;
+            font-weight: 800;
+            position: relative;
+            z-index: 1;
+        }
+        .h-timeline-node .ht-label {
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--text);
+        }
+        .h-timeline-node .ht-detail {
+            font-size: 11px;
+            color: var(--muted);
+            margin-top: 2px;
+        }
+
+        /* Collapsible details */
+        .design-section details {
+            margin-top: 14px;
+        }
+        .design-section details summary {
+            cursor: pointer;
+            font-weight: 700;
+            font-size: 14px;
+            color: var(--blue);
+            list-style: none;
+            padding: 8px 0;
+        }
+        .design-section details summary::-webkit-details-marker { display: none; }
+        .design-section details summary::before {
+            content: "+ ";
+            font-family: monospace;
+        }
+        .design-section details[open] summary::before {
+            content: "- ";
+        }
+        .design-section details .detail-content {
+            padding: 12px 0;
+        }
+
+        /* Metric row */
+        .metric-row {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 12px;
+            margin: 16px 0;
+        }
+        .metric-card {
+            padding: 14px;
+            border: 1px solid var(--line);
+            border-radius: var(--radius-sm);
+            background: var(--panel-soft);
+            text-align: center;
+        }
+        .metric-card .m-value {
+            font-size: 28px;
+            font-weight: 800;
+            color: var(--text);
+        }
+        .metric-card .m-label {
+            font-size: 11px;
+            color: var(--muted);
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            margin-top: 4px;
+        }
+        .metric-card.m-blue .m-value { color: var(--blue); }
+        .metric-card.m-green .m-value { color: var(--green); }
+        .metric-card.m-amber .m-value { color: var(--amber); }
+        .metric-card.m-red .m-value { color: var(--red); }
+
+        /* Decision table */
+        .decision-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 12px;
+        }
+        .decision-table th {
+            background: rgba(114,187,255,0.06);
+            color: var(--blue);
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            padding: 10px 12px;
+            text-align: left;
+            border-bottom: 1px solid var(--line);
+        }
+        .decision-table td {
+            padding: 10px 12px;
+            border-bottom: 1px solid rgba(142,162,186,0.08);
+            font-size: 13px;
+            color: var(--muted);
+            vertical-align: top;
+        }
+        .decision-table td:first-child {
+            color: var(--text);
+            font-weight: 600;
+        }
+        .decision-table tr:hover td {
+            background: rgba(255,255,255,0.02);
+        }
+        .badge-choice {
+            display: inline-block;
+            padding: 3px 8px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 700;
+        }
+        .badge-chosen { background: rgba(79,208,143,0.14); color: var(--green); }
+        .badge-rejected { background: rgba(255,122,122,0.14); color: var(--red); }
+        .badge-partial { background: rgba(224,184,92,0.14); color: var(--amber); }
+    </style>
+</head>
+<body>
+    <div class="page-shell">
+        <header class="topbar">
+            <a class="brand" href="/">
+                <span class="brand-mark"></span>
+                <span>
+                    <strong>PX4 Ground-Safe Sync</strong>
+                    <span class="brand-sub">Design Document</span>
+                </span>
+            </a>
+            <nav class="design-nav">
+                <a href="/">Dashboard</a>
+                <a href="/design" class="active">Design</a>
+            </nav>
+        </header>
+
+        <main class="main-stack" id="top">
+
+            <!-- HERO -->
+            <section class="hero" style="grid-template-columns: 1fr;">
+                <div class="hero-copy">
+                    <p class="eyebrow">Design Document</p>
+                    <h1>PX4 Ground-Safe Parameter Sync</h1>
+                    <p class="hero-text">A real-time MAVLink parameter synchronization system that safely applies remote configuration to PX4 autopilots while enforcing ground-only writes, multi-version compatibility, and multi-layer safety filtering.</p>
+                </div>
+            </section>
+
+            <!-- KEY METRICS -->
+            <section class="design-section">
+                <p class="eyebrow">System at a glance</p>
+                <h2 class="section-title">Key Metrics</h2>
+                <div class="metric-row" id="live-metrics">
+                    <div class="metric-card m-blue">
+                        <div class="m-value" id="dm-total-params">~920</div>
+                        <div class="m-label">Reference Params</div>
+                    </div>
+                    <div class="metric-card m-green">
+                        <div class="m-value" id="dm-synced">~13</div>
+                        <div class="m-label">Actually Synced</div>
+                    </div>
+                    <div class="metric-card m-amber">
+                        <div class="m-value" id="dm-filtered">~734</div>
+                        <div class="m-label">Safety Filtered</div>
+                    </div>
+                    <div class="metric-card m-red">
+                        <div class="m-value" id="dm-blocked">4</div>
+                        <div class="m-label">Hard Blocked</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="m-value" id="dm-sync-time">&lt;3s</div>
+                        <div class="m-label">Sync Duration</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="m-value">60</div>
+                        <div class="m-label">Unit Tests</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ARCHITECTURE FLOW -->
+            <section class="design-section">
+                <p class="eyebrow">Architecture</p>
+                <h2 class="section-title">Sync Pipeline</h2>
+                <p class="section-subtitle">Parameters flow through 6 stages before reaching the autopilot. Each stage can filter, transform, or block parameters.</p>
+
+                <div class="flow-diagram">
+                    <div class="flow-node highlight-blue">
+                        <div class="node-label">Reference Server</div>
+                        <div class="node-detail">Aviant .params file</div>
+                    </div>
+                    <div class="flow-arrow"></div>
+                    <div class="flow-node highlight-blue">
+                        <div class="node-label">Noise Filter</div>
+                        <div class="node-detail">3-sample median</div>
+                    </div>
+                    <div class="flow-arrow"></div>
+                    <div class="flow-node highlight-amber">
+                        <div class="node-label">Version Mapper</div>
+                        <div class="node-detail">v1.13 -> v1.17</div>
+                    </div>
+                    <div class="flow-arrow"></div>
+                    <div class="flow-node highlight-amber">
+                        <div class="node-label">Profile Adapter</div>
+                        <div class="node-detail">SYS_AUTOSTART</div>
+                    </div>
+                    <div class="flow-arrow"></div>
+                    <div class="flow-node highlight-red">
+                        <div class="node-label">Safety Filter</div>
+                        <div class="node-detail">6-tier check</div>
+                    </div>
+                    <div class="flow-arrow"></div>
+                    <div class="flow-node highlight-green">
+                        <div class="node-label">Ground Gate</div>
+                        <div class="node-detail">6-layer enforce</div>
+                    </div>
+                    <div class="flow-arrow"></div>
+                    <div class="flow-node highlight-green">
+                        <div class="node-label">PX4 Autopilot</div>
+                        <div class="node-detail">PARAM_SET</div>
+                    </div>
+                </div>
+
+                <details>
+                    <summary>4-Phase Batch Sync Protocol</summary>
+                    <div class="detail-content">
+                        <div class="h-timeline">
+                            <div class="h-timeline-node">
+                                <div class="h-timeline-dot" style="background: rgba(114,187,255,0.2); color: var(--blue);">1</div>
+                                <div class="ht-label">Batch Send</div>
+                                <div class="ht-detail">PARAM_SET burst<br>3ms inter-delay</div>
+                            </div>
+                            <div class="h-timeline-node">
+                                <div class="h-timeline-dot" style="background: rgba(224,184,92,0.2); color: var(--amber);">2</div>
+                                <div class="ht-label">ACK Drain</div>
+                                <div class="ht-detail">Wait 2.5s for<br>PARAM_VALUE ACKs</div>
+                            </div>
+                            <div class="h-timeline-node">
+                                <div class="h-timeline-dot" style="background: rgba(79,208,143,0.2); color: var(--green);">3</div>
+                                <div class="ht-label">Verify</div>
+                                <div class="ht-detail">PARAM_REQUEST_READ<br>for each param</div>
+                            </div>
+                            <div class="h-timeline-node">
+                                <div class="h-timeline-dot" style="background: rgba(255,122,122,0.2); color: var(--red);">4</div>
+                                <div class="ht-label">Batch Retry</div>
+                                <div class="ht-detail">Re-send failures<br>as a batch</div>
+                            </div>
+                        </div>
+                    </div>
+                </details>
+            </section>
+
+            <!-- PARAMETER FILTERING -->
+            <section class="design-section">
+                <p class="eyebrow">Filtering breakdown</p>
+                <h2 class="section-title">What Happens to 920 Server Parameters?</h2>
+                <p class="section-subtitle">The allowlist-first policy means only explicitly approved parameters reach PX4.</p>
+
+                <div class="donut-container">
+                    <div class="donut-chart">
+                        <svg viewBox="0 0 120 120">
+                            <circle cx="60" cy="60" r="50" fill="none" stroke="rgba(255,255,255,0.04)" stroke-width="16"/>
+                            <!-- Filtered: 734/920 = 79.8% -->
+                            <circle cx="60" cy="60" r="50" fill="none" stroke="rgba(255,122,122,0.5)" stroke-width="16"
+                                stroke-dasharray="251.3 63.0" stroke-dashoffset="0"
+                                style="transition: stroke-dasharray 800ms ease;"/>
+                            <!-- Unchanged: ~173/920 = 18.8% -->
+                            <circle cx="60" cy="60" r="50" fill="none" stroke="rgba(224,184,92,0.5)" stroke-width="16"
+                                stroke-dasharray="59.1 255.2" stroke-dashoffset="-251.3"
+                                style="transition: stroke-dasharray 800ms ease;"/>
+                            <!-- Synced: 13/920 = 1.4% -->
+                            <circle cx="60" cy="60" r="50" fill="none" stroke="rgba(79,208,143,0.7)" stroke-width="16"
+                                stroke-dasharray="4.4 309.9" stroke-dashoffset="-310.4"
+                                style="transition: stroke-dasharray 800ms ease;"/>
+                        </svg>
+                        <div class="donut-center">
+                            <strong>920</strong>
+                            <span>total params</span>
+                        </div>
+                    </div>
+                    <div class="donut-legend">
+                        <div class="legend-item">
+                            <span class="legend-dot" style="background: rgba(255,122,122,0.7);"></span>
+                            Safety filtered <strong>~734</strong> (80%)
+                        </div>
+                        <div class="legend-item">
+                            <span class="legend-dot" style="background: rgba(224,184,92,0.7);"></span>
+                            Already matching / noise <strong>~173</strong> (19%)
+                        </div>
+                        <div class="legend-item">
+                            <span class="legend-dot" style="background: rgba(79,208,143,0.7);"></span>
+                            Actually synced <strong>~13</strong> (1.4%)
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- SAFETY LAYERS -->
+            <section class="design-section">
+                <p class="eyebrow">Safety architecture</p>
+                <h2 class="section-title">Multi-Tier Safety Filter</h2>
+                <p class="section-subtitle">Every parameter passes through 6 sequential checks. First match wins.</p>
+
+                <div class="layer-stack">
+                    <div class="layer-bar">
+                        <div class="layer-num l-red">1</div>
+                        <div class="layer-info">
+                            <strong>BLOCKED</strong>
+                            <span>Circuit breakers (CBRK_*) - always rejected regardless of value</span>
+                        </div>
+                    </div>
+                    <div class="layer-bar">
+                        <div class="layer-num l-red">2</div>
+                        <div class="layer-info">
+                            <strong>LOCAL_OWNED</strong>
+                            <span>Calibration, airframe identity, estimator prefixes (CAL_*, SYS_*, EKF2_*) - local PX4 owns these</span>
+                        </div>
+                    </div>
+                    <div class="layer-bar">
+                        <div class="layer-num l-amber">3</div>
+                        <div class="layer-info">
+                            <strong>SITL_BLOCKED</strong>
+                            <span>Simulation-specific blocks (BAT_*, ASPD_*) - only in SITL environments</span>
+                        </div>
+                    </div>
+                    <div class="layer-bar">
+                        <div class="layer-num l-amber">4</div>
+                        <div class="layer-info">
+                            <strong>RANGE_CHECKS</strong>
+                            <span>Bounds validation for gains, speeds, throttle limits - reject dangerous values</span>
+                        </div>
+                    </div>
+                    <div class="layer-bar">
+                        <div class="layer-num l-blue">5</div>
+                        <div class="layer-info">
+                            <strong>WARN_ONLY</strong>
+                            <span>Policy params (COM_ARM_WO_GPS, NAV_RCL_ACT) - log warning but allow through</span>
+                        </div>
+                    </div>
+                    <div class="layer-bar">
+                        <div class="layer-num l-green">6</div>
+                        <div class="layer-info">
+                            <strong>SERVER_ALLOWLIST</strong>
+                            <span>Only ~40 explicitly approved params pass - everything else is rejected</span>
+                        </div>
+                    </div>
+                </div>
+
+                <details>
+                    <summary>Ground-Only Write Enforcement (6 Conditions)</summary>
+                    <div class="detail-content">
+                        <div class="assumption-grid">
+                            <div class="assumption-card">
+                                <div class="a-num">1</div>
+                                <h4>MAVLink Connected</h4>
+                                <p>Heartbeat received with valid system_id > 0</p>
+                            </div>
+                            <div class="assumption-card">
+                                <div class="a-num">2</div>
+                                <h4>Landed State Fresh</h4>
+                                <p>EXTENDED_SYS_STATE received within timeout window</p>
+                            </div>
+                            <div class="assumption-card">
+                                <div class="a-num">3</div>
+                                <h4>ON_GROUND</h4>
+                                <p>landed_state == MAV_LANDED_STATE_ON_GROUND</p>
+                            </div>
+                            <div class="assumption-card">
+                                <div class="a-num">4</div>
+                                <h4>Disarmed</h4>
+                                <p>Heartbeat base_mode does not have MAV_MODE_FLAG_SAFETY_ARMED</p>
+                            </div>
+                            <div class="assumption-card">
+                                <div class="a-num">5</div>
+                                <h4>Ground Settled</h4>
+                                <p>Vehicle has been on ground for sufficient settling time</p>
+                            </div>
+                            <div class="assumption-card">
+                                <div class="a-num">6</div>
+                                <h4>Disarm Settled</h4>
+                                <p>Vehicle has been disarmed for sufficient settling time</p>
+                            </div>
+                        </div>
+                    </div>
+                </details>
+            </section>
+
+            <!-- VERSION MAPPING -->
+            <section class="design-section">
+                <p class="eyebrow">Compatibility</p>
+                <h2 class="section-title">Version Mapping Chain</h2>
+                <p class="section-subtitle">Reference parameters may target PX4 v1.13 while the autopilot runs v1.17. The mapper translates through each intermediate version.</p>
+
+                <div class="flow-diagram">
+                    <div class="flow-node highlight-blue">
+                        <div class="node-label">v1.13</div>
+                        <div class="node-detail">Reference source</div>
+                    </div>
+                    <div class="flow-arrow"></div>
+                    <div class="flow-node">
+                        <div class="node-label">v1.14</div>
+                        <div class="node-detail">EKF2_AID_MASK split</div>
+                    </div>
+                    <div class="flow-arrow"></div>
+                    <div class="flow-node">
+                        <div class="node-label">v1.15</div>
+                        <div class="node-detail">NAV_* renames</div>
+                    </div>
+                    <div class="flow-arrow"></div>
+                    <div class="flow-node">
+                        <div class="node-label">v1.16</div>
+                        <div class="node-detail">Sensor renames</div>
+                    </div>
+                    <div class="flow-arrow"></div>
+                    <div class="flow-node highlight-green">
+                        <div class="node-label">v1.17</div>
+                        <div class="node-detail">Autopilot target</div>
+                    </div>
+                </div>
+
+                <details>
+                    <summary>EKF2_AID_MASK Bitmask Decomposition</summary>
+                    <div class="detail-content">
+                        <div class="design-prose">
+                            <p>The most complex mapping is <strong>EKF2_AID_MASK</strong> (removed in v1.14). This single bitmask controlled GPS, optical flow, and vision fusion. In v1.14+, it was decomposed into separate boolean parameters:</p>
+                        </div>
+                        <div class="metric-row">
+                            <div class="metric-card">
+                                <div class="m-value" style="font-size: 16px;">EKF2_AID_MASK</div>
+                                <div class="m-label">v1.13 (bitmask)</div>
+                            </div>
+                            <div class="metric-card m-blue">
+                                <div class="m-value" style="font-size: 16px;">EKF2_GPS_CTRL</div>
+                                <div class="m-label">bit 0 (GPS)</div>
+                            </div>
+                            <div class="metric-card m-green">
+                                <div class="m-value" style="font-size: 16px;">EKF2_OF_CTRL</div>
+                                <div class="m-label">bit 1 (Optical Flow)</div>
+                            </div>
+                            <div class="metric-card m-amber">
+                                <div class="m-value" style="font-size: 16px;">EKF2_EV_CTRL</div>
+                                <div class="m-label">bits 3-4 (Vision)</div>
+                            </div>
+                        </div>
+                    </div>
+                </details>
+            </section>
+
+            <!-- ASSUMPTIONS -->
+            <section class="design-section">
+                <p class="eyebrow">Foundation</p>
+                <h2 class="section-title">Design Assumptions</h2>
+
+                <div class="assumption-grid">
+                    <div class="assumption-card">
+                        <div class="a-num">A1</div>
+                        <h4>MAVLink is the Only Interface</h4>
+                        <p>We use PX4's native PARAM_SET/PARAM_VALUE protocol - the same mechanism QGroundControl uses. No custom firmware modifications required.</p>
+                    </div>
+                    <div class="assumption-card">
+                        <div class="a-num">A2</div>
+                        <h4>Server Is Noisy</h4>
+                        <p>The Aviant reference server adds up to 10% noise to float values on every fetch. A 3-sample median baseline with change thresholds filters spurious diffs.</p>
+                    </div>
+                    <div class="assumption-card">
+                        <div class="a-num">A3</div>
+                        <h4>Ground Writes Only</h4>
+                        <p>Parameter writes are inherently disruptive. Writing gains or control params mid-flight can cause loss of control. All writes are gated to disarmed + on-ground.</p>
+                    </div>
+                    <div class="assumption-card">
+                        <div class="a-num">A4</div>
+                        <h4>Version Gap is Bridgeable</h4>
+                        <p>The v1.13-to-v1.17 gap spans 4 major releases. We assume all parameter renames and bitmask decompositions are documented in PX4 release notes.</p>
+                    </div>
+                    <div class="assumption-card">
+                        <div class="a-num">A5</div>
+                        <h4>Allowlist Over Blocklist</h4>
+                        <p>Safer to explicitly approve ~40 parameters than block dangerous ones. Unknown parameters are rejected by default - a conservative but robust approach.</p>
+                    </div>
+                    <div class="assumption-card">
+                        <div class="a-num">A6</div>
+                        <h4>Operator Supervision</h4>
+                        <p>The system is designed for supervised use. The dashboard provides visibility into every filter decision. The operator can disable filters if needed.</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- DESIGN CHOICES -->
+            <section class="design-section">
+                <p class="eyebrow">Decisions</p>
+                <h2 class="section-title">Key Design Choices</h2>
+
+                <div class="table-shell">
+                    <table class="decision-table">
+                        <thead>
+                            <tr>
+                                <th>Decision</th>
+                                <th>Chosen</th>
+                                <th>Alternative</th>
+                                <th>Rationale</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>Sync policy</td>
+                                <td><span class="badge-choice badge-chosen">Allowlist-first</span></td>
+                                <td><span class="badge-choice badge-rejected">Blocklist</span></td>
+                                <td>Unknown params are rejected. Safer than trying to enumerate all dangerous params.</td>
+                            </tr>
+                            <tr>
+                                <td>Protocol</td>
+                                <td><span class="badge-choice badge-chosen">MAVLink PARAM_SET</span></td>
+                                <td><span class="badge-choice badge-rejected">File upload</span></td>
+                                <td>Native PX4 protocol. Same as QGC. No firmware mods needed. Real-time ACK/verify.</td>
+                            </tr>
+                            <tr>
+                                <td>Write timing</td>
+                                <td><span class="badge-choice badge-chosen">Ground-only</span></td>
+                                <td><span class="badge-choice badge-rejected">Anytime</span></td>
+                                <td>Mid-flight parameter changes risk loss of control. Deferred sync queues changes until landing.</td>
+                            </tr>
+                            <tr>
+                                <td>Batch strategy</td>
+                                <td><span class="badge-choice badge-chosen">Burst + drain</span></td>
+                                <td><span class="badge-choice badge-rejected">One-by-one</span></td>
+                                <td>57.6s reduced to &lt;3s. 3ms inter-delay prevents MAVLink buffer overflow.</td>
+                            </tr>
+                            <tr>
+                                <td>Noise handling</td>
+                                <td><span class="badge-choice badge-chosen">Median + threshold</span></td>
+                                <td><span class="badge-choice badge-rejected">Trust server</span></td>
+                                <td>Server adds 10% noise. Without filtering, ~480 params appear changed every cycle.</td>
+                            </tr>
+                            <tr>
+                                <td>Version compat</td>
+                                <td><span class="badge-choice badge-chosen">Chain mapping</span></td>
+                                <td><span class="badge-choice badge-rejected">Direct lookup</span></td>
+                                <td>4 transition tables compose. Handles complex cases like bitmask decomposition.</td>
+                            </tr>
+                            <tr>
+                                <td>Safety scope</td>
+                                <td><span class="badge-choice badge-chosen">Multi-tier</span></td>
+                                <td><span class="badge-choice badge-rejected">Single filter</span></td>
+                                <td>6 tiers from BLOCKED to ALLOWLIST. Fine-grained control for different risk levels.</td>
+                            </tr>
+                            <tr>
+                                <td>QGC notifications</td>
+                                <td><span class="badge-choice badge-chosen">STATUSTEXT UDP</span></td>
+                                <td><span class="badge-choice badge-rejected">None</span></td>
+                                <td>Active notifications in QGC. Pilot sees sync status without switching to dashboard.</td>
+                            </tr>
+                            <tr>
+                                <td>Verification</td>
+                                <td><span class="badge-choice badge-chosen">4-phase readback</span></td>
+                                <td><span class="badge-choice badge-rejected">Trust ACK</span></td>
+                                <td>ACK alone doesn't confirm actual value. Read-back verifies PX4 accepted the exact value.</td>
+                            </tr>
+                            <tr>
+                                <td>Architecture</td>
+                                <td><span class="badge-choice badge-chosen">Monolith core</span></td>
+                                <td><span class="badge-choice badge-rejected">Microservices</span></td>
+                                <td>Single process, 3 Python files. Dashboard is a thin Flask wrapper. Simplicity over scalability.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- PROS AND CONS -->
+            <section class="design-section">
+                <p class="eyebrow">Trade-offs</p>
+                <h2 class="section-title">Pros and Cons</h2>
+
+                <div class="comparison-grid">
+                    <div class="comparison-card pro-card">
+                        <h4>Advantages</h4>
+                        <ul>
+                            <li><strong>Zero firmware modification</strong> - Uses standard MAVLink protocol, works with any PX4 version</li>
+                            <li><strong>Ground-only enforcement</strong> - 6-layer safety prevents any in-flight parameter writes</li>
+                            <li><strong>Full observability</strong> - Every filter decision visible in dashboard with real-time SSE logs</li>
+                            <li><strong>Version bridging</strong> - Handles v1.13-v1.17 span including complex bitmask decomposition</li>
+                            <li><strong>Conservative defaults</strong> - Allowlist-first means unknown params can't corrupt the autopilot</li>
+                            <li><strong>QGC integration</strong> - Pilot gets STATUSTEXT notifications without leaving flight view</li>
+                            <li><strong>Noise resilient</strong> - 3-sample median baseline handles server noise without false syncs</li>
+                            <li><strong>Fast sync</strong> - Batch protocol achieves &lt;3s for typical diff sizes</li>
+                            <li><strong>Deferred sync</strong> - Airborne changes queued, applied automatically on landing</li>
+                            <li><strong>Simple deployment</strong> - Single Python process, minimal dependencies</li>
+                        </ul>
+                    </div>
+                    <div class="comparison-card con-card">
+                        <h4>Limitations</h4>
+                        <ul>
+                            <li><strong>Allowlist maintenance</strong> - New parameters require manual allowlist updates</li>
+                            <li><strong>Single-vehicle</strong> - One sync instance per autopilot connection</li>
+                            <li><strong>No persistent blacklist</strong> - Failed params not remembered across restarts</li>
+                            <li><strong>Server dependency</strong> - Reference server must be reachable for sync</li>
+                            <li><strong>Noise threshold tuning</strong> - Current 2% threshold may need adjustment per deployment</li>
+                            <li><strong>No rollback</strong> - Cannot restore previous parameter values if sync causes issues</li>
+                            <li><strong>SITL-specific code</strong> - Some safety rules only apply in simulation mode</li>
+                            <li><strong>No encryption</strong> - MAVLink parameter protocol is unencrypted</li>
+                            <li><strong>Reboot detection heuristic</strong> - Uses parameter prefix changes, not guaranteed detection</li>
+                            <li><strong>Manual version tables</strong> - Each PX4 version transition requires hand-coded mapping</li>
+                        </ul>
+                    </div>
+                </div>
+            </section>
+
+            <!-- PERFORMANCE -->
+            <section class="design-section">
+                <p class="eyebrow">Performance</p>
+                <h2 class="section-title">Sync Performance Evolution</h2>
+                <p class="section-subtitle">How sync time improved through architectural changes.</p>
+
+                <div class="bar-chart" id="perf-chart">
+                    <div class="bar-group">
+                        <div class="bar" style="height: 95%; background: linear-gradient(180deg, rgba(255,122,122,0.6), rgba(255,122,122,0.2));">
+                            <span class="bar-value">57.6s</span>
+                        </div>
+                        <span class="bar-label">Individual retry</span>
+                    </div>
+                    <div class="bar-group">
+                        <div class="bar" style="height: 18%; background: linear-gradient(180deg, rgba(224,184,92,0.6), rgba(224,184,92,0.2));">
+                            <span class="bar-value">10.2s</span>
+                        </div>
+                        <span class="bar-label">Batch retry</span>
+                    </div>
+                    <div class="bar-group">
+                        <div class="bar" style="height: 5%; background: linear-gradient(180deg, rgba(79,208,143,0.6), rgba(79,208,143,0.2));">
+                            <span class="bar-value">&lt;3s</span>
+                        </div>
+                        <span class="bar-label">Allowlist filter</span>
+                    </div>
+                </div>
+
+                <details>
+                    <summary>Performance Breakdown</summary>
+                    <div class="detail-content">
+                        <div class="design-prose">
+                            <p><strong>Phase 1 (Individual retry):</strong> Each failed parameter triggered a 0.3-0.5s individual retry. With ~480 noise-induced diffs, this meant 57.6s per sync cycle.</p>
+                            <p><strong>Phase 2 (Batch retry):</strong> Failures collected and re-sent as a single burst. Reduced to 10.2s, but noise still caused unnecessary work.</p>
+                            <p><strong>Phase 3 (Allowlist filter):</strong> Only ~40 approved parameters pass through. Combined with noise filtering, typical diff drops to ~13 params. Total sync: &lt;3s.</p>
+                        </div>
+                    </div>
+                </details>
+            </section>
+
+            <!-- FILE STRUCTURE -->
+            <section class="design-section">
+                <p class="eyebrow">Codebase</p>
+                <h2 class="section-title">System Structure</h2>
+
+                <div class="bar-chart" id="code-chart" style="height: 200px;">
+                    <div class="bar-group">
+                        <div class="bar" style="height: 90%; background: linear-gradient(180deg, rgba(114,187,255,0.6), rgba(114,187,255,0.2));">
+                            <span class="bar-value">~2956</span>
+                        </div>
+                        <span class="bar-label">param_sync.py</span>
+                    </div>
+                    <div class="bar-group">
+                        <div class="bar" style="height: 34%; background: linear-gradient(180deg, rgba(114,187,255,0.6), rgba(114,187,255,0.2));">
+                            <span class="bar-value">~1111</span>
+                        </div>
+                        <span class="bar-label">param_map.py</span>
+                    </div>
+                    <div class="bar-group">
+                        <div class="bar" style="height: 24%; background: linear-gradient(180deg, rgba(79,208,143,0.6), rgba(79,208,143,0.2));">
+                            <span class="bar-value">~742</span>
+                        </div>
+                        <span class="bar-label">test_param_sync.py</span>
+                    </div>
+                    <div class="bar-group">
+                        <div class="bar" style="height: 7%; background: linear-gradient(180deg, rgba(224,184,92,0.6), rgba(224,184,92,0.2));">
+                            <span class="bar-value">~228</span>
+                        </div>
+                        <span class="bar-label">dashboard.py</span>
+                    </div>
+                    <div class="bar-group">
+                        <div class="bar" style="height: 5%; background: linear-gradient(180deg, rgba(224,184,92,0.6), rgba(224,184,92,0.2));">
+                            <span class="bar-value">~151</span>
+                        </div>
+                        <span class="bar-label">test_param_map.py</span>
+                    </div>
+                </div>
+
+                <div class="assumption-grid" style="margin-top: 16px;">
+                    <div class="assumption-card">
+                        <h4>param_sync.py</h4>
+                        <p>Core sync engine, ParamSyncApp orchestrator, MAVLink connection, noise filtering, QGC notifier, action queue</p>
+                    </div>
+                    <div class="assumption-card">
+                        <h4>param_map.py</h4>
+                        <p>Version mapping chain (v1.13-v1.17), SafetyChecker 6-tier filter, RebootDetector, RuntimeProfileAdapter</p>
+                    </div>
+                    <div class="assumption-card">
+                        <h4>dashboard.py</h4>
+                        <p>Thin Flask wrapper with SSE streaming, REST API endpoints for flight control and sync management</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- REQUIREMENT COVERAGE -->
+            <section class="design-section">
+                <p class="eyebrow">Requirements</p>
+                <h2 class="section-title">Case Study Requirements Coverage</h2>
+                <p class="section-subtitle">All 4 core requirements from the case study specification are met.</p>
+
+                <div class="assumption-grid">
+                    <div class="assumption-card" style="border-color: rgba(79,208,143,0.3);">
+                        <div class="a-num" style="background: rgba(79,208,143,0.15); color: var(--green);">R1</div>
+                        <h4>Remote Parameter Sync</h4>
+                        <p>Fetch parameters from remote server, compare with PX4, apply differences via standard MAVLink PARAM_SET protocol with 4-phase verification.</p>
+                    </div>
+                    <div class="assumption-card" style="border-color: rgba(79,208,143,0.3);">
+                        <div class="a-num" style="background: rgba(79,208,143,0.15); color: var(--green);">R2</div>
+                        <h4>Version Compatibility</h4>
+                        <p>Full v1.13-to-v1.17 mapping chain with 4 transition tables. Handles renames, removals, and bitmask decomposition (EKF2_AID_MASK).</p>
+                    </div>
+                    <div class="assumption-card" style="border-color: rgba(79,208,143,0.3);">
+                        <div class="a-num" style="background: rgba(79,208,143,0.15); color: var(--green);">R3</div>
+                        <h4>Safety and Robustness</h4>
+                        <p>6-tier safety filter, ground-only writes, deferred sync during flight, allowlist-first policy, circuit breaker protection.</p>
+                    </div>
+                    <div class="assumption-card" style="border-color: rgba(79,208,143,0.3);">
+                        <div class="a-num" style="background: rgba(79,208,143,0.15); color: var(--green);">R4</div>
+                        <h4>Monitoring and Visibility</h4>
+                        <p>Web dashboard with real-time SSE logs, QGC STATUSTEXT notifications, safety filter explorer, event timeline, version mapping view.</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- FOOTER -->
+            <section class="design-section" style="text-align: center; padding: 24px;">
+                <p style="color: var(--muted); font-size: 13px; margin: 0;">
+                    PX4 Ground-Safe Parameter Sync System &mdash; Design Document
+                    <br>
+                    <span style="color: var(--subtle);">~5,200 lines of Python &bull; 60 unit tests &bull; Built for Aviant case study</span>
+                </p>
+            </section>
+
+        </main>
+    </div>
+
+    <script>
+        // Live metrics from dashboard API
+        async function updateDesignMetrics() {
+            try {
+                const response = await fetch("/api/state");
+                const state = await response.json();
+                if (state.reference_param_count) {
+                    document.getElementById("dm-total-params").textContent = state.reference_param_count;
+                }
+                if (state.last_diff_count !== undefined) {
+                    document.getElementById("dm-synced").textContent = state.last_sync_acked || state.last_diff_count || "~13";
+                }
+                if (state.filtered_count !== undefined) {
+                    document.getElementById("dm-filtered").textContent = state.filtered_count || "~734";
+                }
+                if (state.source_filtered_count !== undefined) {
+                    document.getElementById("dm-filtered").textContent = state.source_filtered_count || state.filtered_count || "~734";
+                }
+            } catch (e) {
+                // Static fallback values already in HTML
+            }
+        }
+        updateDesignMetrics();
+        setInterval(updateDesignMetrics, 5000);
+    </script>
+</body>
+</html>

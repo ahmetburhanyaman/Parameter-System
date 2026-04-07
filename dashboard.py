@@ -84,6 +84,11 @@ def index():
     return render_template("index.html")
 
 
+@app.route("/design")
+def design():
+    return render_template("design.html")
+
+
 @app.route("/api/state")
 def api_state():
     controller = runtime.controller
