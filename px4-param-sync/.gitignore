@@ -1,0 +1,10 @@
+.venv/
+.env
+__pycache__/
+.pytest_cache/
+param_sync.log
+*.pyc
+*.pyo
+*.pyd
+.claude/settings.local.json
+px4_param_correction.zip

@@ -1,0 +1,17 @@
+version: "3.8"
+
+services:
+  px4-param-sync:
+    build: .
+    container_name: px4-param-sync
+    # Expose UDP ports for QGroundControl on the host
+    ports:
+      - "5050:5050"        # Dashboard
+      - "14550:14550/udp"   # GCS link (QGroundControl)
+      - "14540:14540/udp"   # Offboard API
+    # Use host network for easier MAVLink UDP communication
+    # Uncomment below and remove 'ports' if you have connectivity issues:
+    # network_mode: host
+    restart: unless-stopped
+    stdin_open: true
+    tty: true

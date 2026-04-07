@@ -30,7 +30,7 @@ cd "Parameter System"
 ./setup.sh
 ```
 
-This creates `.venv`, installs Python packages from `requirements.txt`, and creates `.env` from `.env.example`.
+This creates `.venv`, installs Python packages from [requirements.txt](/home/ahmet/Parameter%20System/requirements.txt), and creates `.env` from [.env.example](/home/ahmet/Parameter%20System/.env.example).
 
 ### 3. Verify the machine
 
@@ -71,7 +71,7 @@ This starts:
 - `Flask`
 - `pymavlink`
 
-Installed automatically by `setup.sh`.
+Installed automatically by [setup.sh](/home/ahmet/Parameter%20System/setup.sh).
 
 ### PX4 SITL
 
@@ -121,13 +121,13 @@ Useful variables:
 
 ## What `run.sh` Does
 
-`run.sh` now supports the current project structure:
+[run.sh](/home/ahmet/Parameter%20System/run.sh) now supports the current project structure:
 
 - loads `.env` automatically
 - prefers `.venv/bin/python` when available
 - checks that `flask` and `pymavlink` are installed
-- starts PX4 through `sitl_manager.sh`
-- starts the latest `dashboard.py`
+- starts PX4 through [sitl_manager.sh](/home/ahmet/Parameter%20System/sitl_manager.sh)
+- starts the latest [dashboard.py](/home/ahmet/Parameter%20System/dashboard.py)
 - opens the dashboard and QGC when enabled
 
 ## Main Product Behavior
@@ -167,10 +167,10 @@ OPEN_QGC=0
 
 ### Gazebo Ogre2 does not open in VMware
 
-Use the helper scripts in `tools`:
+Use the helper scripts in [tools](/home/ahmet/Parameter%20System/tools):
 
-- `disable_vmware_ogre2_vbs.ps1`
-- `check_vmware_ogre2_status.ps1`
-- `check_guest_gl.sh`
+- [disable_vmware_ogre2_vbs.ps1](/home/ahmet/Parameter%20System/tools/windows/disable_vmware_ogre2_vbs.ps1)
+- [check_vmware_ogre2_status.ps1](/home/ahmet/Parameter%20System/tools/windows/check_vmware_ogre2_status.ps1)
+- [check_guest_gl.sh](/home/ahmet/Parameter%20System/tools/check_guest_gl.sh)
 
 If Ogre2 remains unavailable, the dashboard can still open 3D view using the working fallback renderer.
